@@ -245,14 +245,17 @@ final class ActionProposedByAgentLoop implements Received {
     }
     final program = json.raw('program');
     if (program is! String) return const Rejected('not a proposal');
-    final p = _programNamed(program, json.raw('executable'));
-    if (p == null) return Rejected('not a program: $program');
     final place = PlaceInTrajectory.parse(json.raw('place'));
-    if (place == null) return const Rejected('not a place');
-    try {
-      return ActionProposedByAgentLoop._(place, p._work(json.raw('input')));
-    } on FormatException catch (e) {
-      return Rejected(e.message);
+    switch (ProgramWithInput.read(
+      program,
+      json.raw('input'),
+      executable: json.raw('executable'),
+    )) {
+      case NotAProgramWithInput(:final why):
+        return Rejected(why);
+      case final ProgramWithInput<Object?, Object?> work:
+        if (place == null) return const Rejected('not a place');
+        return ActionProposedByAgentLoop._(place, work);
     }
   }
 
@@ -272,13 +275,38 @@ final class ActionProposedByAgentLoop implements Received {
   T open<T>(T Function<I, O>(Program<I, O> program, I input) f) =>
       _work.open(f);
 
-  final _Work<Object?, Object?> _work;
+  final ProgramWithInput<Object?, Object?> _work;
 }
+
+/// What reading a program and its input came to: a [ProgramWithInput], or
+/// [NotAProgramWithInput] with why.
+sealed class ReadOfProgramWithInput {}
 
 /// A program with its input, decoded together so the input is the
 /// program's own type.
-final class _Work<I, O> {
-  const _Work(this.program, this.input);
+///
+/// Read by [read], the check the airlock makes of every proposal, so an
+/// agent loop can make it first, on what it built, before writing anything.
+final class ProgramWithInput<I, O> implements ReadOfProgramWithInput {
+  ProgramWithInput._(this.program, this.input);
+
+  /// The program [program] names, with [executable] the program's name
+  /// when it is `start`, and [input] decoded by that program's codec, or
+  /// why they are not one. The same reading [ActionProposedByAgentLoop.read]
+  /// gives a proposal's `program`, `executable` and `input`.
+  static ReadOfProgramWithInput read(
+    String program,
+    Object? input, {
+    Object? executable,
+  }) {
+    final p = _programNamed(program, executable);
+    if (p == null) return NotAProgramWithInput('not a program: $program');
+    try {
+      return p._work(input);
+    } on FormatException catch (e) {
+      return NotAProgramWithInput(e.message);
+    }
+  }
 
   final Program<I, O> program;
   final I input;
@@ -286,8 +314,22 @@ final class _Work<I, O> {
   /// What [input] would do to the world.
   Reach get reach => program.reachOf(input);
 
+  /// The body of an [ActionProposedByAgentLoop.kind] logbook entry
+  /// proposing this at [at].
+  String proposal({required PlaceInTrajectory at}) =>
+      program.proposal(input, at: at);
+
+  /// [f] given the program and its input, each with its own type.
   T open<T>(T Function<I2, O2>(Program<I2, O2> program, I2 input) f) =>
       f<I, O>(program, input);
+}
+
+/// A program and input that are not a [ProgramWithInput], because [why]:
+/// no program has that name, or the input is not that program's.
+final class NotAProgramWithInput implements ReadOfProgramWithInput {
+  const NotAProgramWithInput(this.why);
+
+  final String why;
 }
 
 /// The program [name] names, with [executable] the program's name when it
