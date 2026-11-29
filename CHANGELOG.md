@@ -5,7 +5,13 @@
 - `WritesReplyContentForDriver`: the writer for a reply a driver sends,
   such as a WhatsApp linked device. It draws only the pieces of text, as
   `ReplyText`s in send order, never an address; the airlock attaches the
-  one it granted.
+  one it granted. An empty draw is refused as `NothingRan`.
+- On `is_web_request_vocabulary` ^0.1.1, whose decoder refuses a header
+  named twice in any case. Under 0.1.0, a proposed request could carry
+  `Content-Type` and `content-type` both, and both passed the
+  `content-type`-only check.
+- `LoopUser.parse` and `Suit.parse` return null for a number too long for
+  an int, rather than throwing.
 - Docs name `is_tool_definition_vocabulary`, not the retired
   `is_tools_api`.
 

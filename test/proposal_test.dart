@@ -267,6 +267,17 @@ void main() {
           [
             {...post, 'grantedPathPrefix': '/'},
           ],
+          // Two content-types, so the check and the server could read
+          // different ones.
+          [
+            {
+              ...post,
+              'headers': {
+                'Content-Type': 'text/plain',
+                'content-type': 'application/json',
+              },
+            },
+          ],
         ])
           _rejected(propose(input)),
       ],
@@ -277,6 +288,7 @@ void main() {
         startsWith('input: no requests'),
         startsWith('input: not a list'),
         startsWith('input[0].grantedPathPrefix'),
+        startsWith('input[0].headers'),
       ],
     );
     expect(
