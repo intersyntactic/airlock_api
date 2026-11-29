@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.1
+
+- `WritesReplyContentForDriver`: the writer for a reply a driver sends,
+  such as a WhatsApp linked device. It draws only the pieces of text, as
+  `ReplyText`s in send order, never an address; the airlock attaches the
+  one it granted.
+- Docs name `is_tool_definition_vocabulary`, not the retired
+  `is_tools_api`.
+
 ## 0.26.0
 
 Breaking: off `is_effects`, which is broken up, and onto the vocabulary

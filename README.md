@@ -7,7 +7,7 @@ decision to the logbook, and has a driver carry it out.
 
 What an action takes and gives back, and the drivers that carry it out, are
 each action's own vocabulary's (files, programs, web requests, the model).
-Joining an `is_tools_api` definition to what a tool does is
+Joining an `is_tool_definition_vocabulary` definition to what a tool does is
 `is_tool`'s.
 
 ```dart
