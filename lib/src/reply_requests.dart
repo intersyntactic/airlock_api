@@ -48,3 +48,22 @@ abstract interface class WritesPinnedBodyReplyRequests
   /// `https://slack.com` with `/api/chat.postMessage`.
   Set<({Origin origin, WebPath path})> get addresses;
 }
+
+/// Writes the content of a reply that a driver sends, such as a WhatsApp
+/// linked device, rather than the airlock as web requests.
+///
+/// It draws only the pieces of text, never an address: the airlock attaches
+/// the address it granted, unread, so no writer can aim a reply at another
+/// conversation.
+///
+/// The airlock decides on the whole [ReplyContent], footer included, and
+/// draws after. So [draw] must be pure: the same content always draws the
+/// same pieces, since a driver derives each message's id from the grant
+/// and the piece's index, and deciding again must draw them again.
+abstract interface class WritesReplyContentForDriver {
+  /// [content] as the messages to send, in order, each within the
+  /// service's length limit. The footer is never split: it joins the last
+  /// piece when both fit, and is a piece of its own when they don't. Never
+  /// empty; the airlock sends nothing for an empty list.
+  List<ReplyText> draw(ReplyContent content);
+}
