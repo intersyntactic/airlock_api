@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.27.0
+
+Breaking: on `is_conversation_vocabulary` ^0.3.0, whose types this
+package's API carries (`ReplyEndpoint`, `PostedMessage`, `ReplyContent`).
+
+- A recorded `Allow.grantedReply` reads back the vocabulary's new
+  `RepliesThroughDriverToAddress`, and a reply's posted messages read
+  back `PostedThroughDriverToAddress`. A `switch` over `ReplyEndpoint`
+  needs the first as an arm, and one over `PostedMessage` needs the
+  second. `origin`, `admitsAddress` and `redirectsStayUnder` are now on
+  `WebReplyEndpoint`.
+- `WritesReplyRequests<E>` takes only a `WebReplyEndpoint`, since only
+  that kind has an address a web request can go to. A reply a driver
+  sends is written by `WritesReplyContentForDriver`.
+- `WritesReplyContentForDriver.draw`'s doc says an over-limit footer is
+  split like the text.
+
 ## 0.26.2
 
 - `ProgramWithInput.read(program, input, executable:)`: a program and its

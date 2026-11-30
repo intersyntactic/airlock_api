@@ -64,6 +64,10 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
   })!,
 )!;
 
+final ownWhatsApp = RepliesThroughDriverToAddress(
+  AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
+);
+
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
 final proposed = EntryId.of(utf8.encode('a proposal'));
 final lease = EntryId.of(utf8.encode('a lease'));
@@ -102,6 +106,7 @@ void main() {
         Deny('leased elsewhere', by: DecidedBy.rules, reliedOn: [lease]),
         const Deny('stopped', by: DecidedBy.person),
         Allow.toReplyTo(ownSlack, asSignIn: hart, by: DecidedBy.rules),
+        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
       ]) {
         final d = decided(reach, decision);
         final back = readBack(written(d));
@@ -130,6 +135,24 @@ void main() {
         expect(jsonEncode(written(back)), jsonEncode(written(d)), reason: why);
       }
     }
+  });
+
+  test('a reply granted to a driver reads back to that address', () {
+    final back = readBack(
+      written(
+        decided(
+          reaches.last,
+          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
+        ),
+      ),
+    );
+    expect(
+      switch (back.decision) {
+        Allow(grantedReply: (:final to, :final asSignIn)) => (to, asSignIn),
+        Allow() || Deny() => null,
+      },
+      (ownWhatsApp, hart),
+    );
   });
 
   test("a decision's reach is written as the program and input that make "

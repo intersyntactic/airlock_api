@@ -15,7 +15,10 @@ part of 'action.dart';
 /// [posted] returns the id the service gave the message, never a
 /// [PostedMessage]: that is made from the endpoint the airlock granted, so
 /// the logbook's conversation is the grant's, never the writer's.
-abstract interface class WritesReplyRequests<E extends ReplyEndpoint> {
+///
+/// Only a [WebReplyEndpoint] has an address a web request can go to; a
+/// reply a driver sends is written by [WritesReplyContentForDriver].
+abstract interface class WritesReplyRequests<E extends WebReplyEndpoint> {
   /// The requests that post [content] to [to], in the order they are to be
   /// sent. [trajectory] is the one replying, as the trusted side knows it,
   /// for anything in the reply that answers back to it, such as a button to
