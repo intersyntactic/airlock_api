@@ -80,8 +80,6 @@ final _each =
       _one(
         Program.askTheModel,
         ModelCallNamingRequestEntry(
-          signIn: ModelSignInName.parse('nick-claude-team')!,
-          model: ModelName.parse('claude-opus-5-5')!,
           request: EntryId.of(utf8.encode('the request')),
         ),
         'askTheModel',
@@ -342,13 +340,10 @@ void main() {
     );
   });
 
-  test('a model call is proposed as `model`, and read back strictly', () {
+  test('a model call is proposed as `model` naming only its request, and '
+      'read back strictly', () {
     final request = EntryId.of(utf8.encode('the request'));
-    final input = {
-      'signIn': 'nick-claude-team',
-      'model': 'claude-opus-5-5',
-      'request': request.hex,
-    };
+    final input = {'request': request.hex};
     String wire(Object? input) => jsonEncode({
       'program': 'model',
       'place': [1, 'model-call'],
@@ -360,9 +355,11 @@ void main() {
     }, 'a model call');
     for (final bad in <Object?>[
       {...input, 'request': 'nope'},
-      {...input, 'signIn': 'Nick Team'},
       {...input, 'body': 'words of its own'},
-      {'signIn': 'nick-claude-team', 'model': 'claude-opus-5-5'},
+      // What the loop proposed before the settings were the airlock's.
+      {...input, 'signIn': 'nick-claude-team', 'model': 'claude-opus-5-5'},
+      {...input, 'effort': 'high'},
+      <String, Object?>{},
     ]) {
       expect(
         ActionProposedByAgentLoop.read(wire(bad)),

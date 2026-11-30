@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.28.0
+
+Breaking: live rules. Call settings bind, and every decision names the
+row and rules version behind it. Decisions written by 0.27.0 don't read
+back, so it ships into a fresh logbook.
+
+- `ModelCallNamingRequestEntry` names only its `request`. The loop no
+  longer sends a sign-in or model, and a proposal that names either is
+  refused.
+- `Allow.toCallTheModel(CallSettingsGranted)`, kept as `grantedCall`:
+  `CallGoesAsStartingModel`, `CallGoesAsChoice` (at exactly the effort
+  chosen) or `CallGoesAsStartingModelAfterWithdrawal`. The airlock never
+  fills in an effort level, so a call under the starting model, which
+  names none, goes at the model's own default.
+- `AirlockAllowedCallSettingsChoice`, kind
+  `airlock-allowed-call-settings-choice`: the airlock's decision that a
+  person may choose settings at an effort. `effortChosen` is never null.
+- `Allow.by` is an `AllowedBy`: `AllowedByRow(rule, rules:)`,
+  `AllowedByStartingModel(rules:)` or `AllowedByPerson`, in place of
+  `DecidedBy`. `Allow` and `Allow.withNoPaths` take only an
+  `AllowedByRowOrPerson`, since only a model call is allowed by the
+  starting model. `Allow.toReplyTo` takes the `AllowedByRow` that let the
+  reply.
+- `Deny(reason)` takes a `DenialReason`: `NoRowCovers`, `GrantWithdrawn`,
+  `NoRulesEntry`, `UnreadableRules`, `RefusedByRules` or
+  `RefusedByPerson`. `Deny.why` and `Deny.by` are read from it.
+- A recorded decision is read strictly: a key it doesn't know is refused,
+  and so is a case that carries no value written as an object.
+- On `is_shapes` ^0.6.1, and exports `ActorId`, `PersonName` and
+  `RuleName`.
+
 ## 0.27.0
 
 Breaking: on `is_conversation_vocabulary` ^0.3.0, whose types this

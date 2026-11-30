@@ -84,9 +84,10 @@ while (result is Action<ExecResult>) {
   a `ReplyContent` alone: the model names no conversation and no sign-in.
   Its reach, `RepliesToOwnConversation(content)`, holds the text and footer
   exactly.
-- `Allow.toReplyTo(endpoint, asSignIn:)` grants the `ReplyEndpoint` the
-  docking station recorded for the trajectory and the sign-in a reply to it
-  goes as, kept in the decision entry as `grantedReply`. Its outcome is a
+- `Allow.toReplyTo(endpoint, asSignIn:, by:)` grants the `ReplyEndpoint`
+  the docking station recorded for the trajectory and the sign-in a reply
+  to it goes as, kept in the decision entry as `grantedReply`, under the
+  row (`AllowedByRow`) that let it. Its outcome is a
   list of `PostedMessage`s.
 
 ## A model call
@@ -98,15 +99,36 @@ while (result is Action<ExecResult>) {
   order and the sha256 of its UTF-8 bytes), and `builtFrom`, the messages they
   were drawn from. `TextFromPieces.join` checks the joined text against its
   hash.
-- `AskTheModel` (proposed as `model`) takes a `ModelCallNamingRequestEntry`: the
-  `ModelSignInName` it goes as, the `ModelName`, and the
-  `ModelRequestFromPieces` entry. Its reach, `CallsTheModel`, is decided by
-  the sign-in.
+- `AskTheModel` (proposed as `model`) takes a `ModelCallNamingRequestEntry`:
+  the `ModelRequestFromPieces` entry, and nothing else. The loop names no
+  sign-in, model or effort.
+- `Allow.toCallTheModel(granted)` carries what the call goes out as, a
+  `CallSettingsGranted`, kept as `grantedCall`:
+  - `CallGoesAsStartingModel`: no one has chosen, so it goes as the rules'
+    starting model, at the model's own default effort.
+  - `CallGoesAsChoice`: it goes as the person's newest allowed choice, at
+    exactly the effort they chose.
+  - `CallGoesAsStartingModelAfterWithdrawal`: the choice's row no longer
+    covers it, so it goes as the starting model, and the record names the
+    choice withdrawn.
+
+  The airlock never fills in an effort level.
+- `AirlockAllowedCallSettingsChoice` (kind
+  `airlock-allowed-call-settings-choice`): the airlock's decision that a
+  person may choose these settings, at this effort, under a row of a rules
+  version. It answers the docking station's settings choice, and only an
+  allowed choice is written.
 
 ## Decisions
 
-- A `Decision` is `Allow` or `Deny(why)`, each saying who made it
-  (`DecidedBy`); `Allow.by` is null when no rule governs the reach.
+- A `Decision` is `Allow` or `Deny(reason)`.
+  - `Allow.by` is what let it through: an `AllowedByRow` (a row of a rules
+    version), `AllowedByStartingModel` or `AllowedByPerson`. It's null when
+    no rule governs the reach.
+  - `Deny.reason` is one of `NoRowCovers`, `GrantWithdrawn`,
+    `NoRulesEntry`, `UnreadableRules`, `RefusedByRules` or
+    `RefusedByPerson`. `Deny.why` is its words for the model, and
+    `Deny.by` is the `DecidedBy`.
   `reliedOn` names the logbook entries the airlock read to decide beyond
   the rules.
 - `AirlockDecisionOnAction.toJson` / `fromJson`: a decision of every reach

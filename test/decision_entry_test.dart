@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
-    show ModelName, ModelSignInName;
+    show Effort, ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -33,8 +33,6 @@ final reaches = <Reach>[
   ]),
   CallsTheModel(
     ModelCallNamingRequestEntry(
-      signIn: ModelSignInName.parse('nick-claude-team')!,
-      model: ModelName.parse('claude-opus-5-5')!,
       request: EntryId.of(utf8.encode('a model request')),
     ),
   ),
@@ -69,6 +67,28 @@ final ownWhatsApp = RepliesThroughDriverToAddress(
 );
 
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
+final rules = EntryId.of(utf8.encode('a rules version'));
+final everyoneSonnet = RuleName.parse('everyone-sonnet')!;
+final byRow = AllowedByRow(everyoneSonnet, rules: rules);
+final sonnet = ModelAndSignIn(
+  signIn: ModelSignInName.parse('nick-claude-team')!,
+  model: ModelName.parse('claude-sonnet-5-5')!,
+);
+final opus = ModelAndSignIn(
+  signIn: ModelSignInName.parse('nick-claude-team')!,
+  model: ModelName.parse('claude-opus-5-5')!,
+);
+final choiceDecision = EntryId.of(utf8.encode('an allowed choice'));
+final allowedChoice = AirlockAllowedCallSettingsChoice(
+  trajectoryId: idOf('started root'),
+  choice: EntryId.of(utf8.encode('a settings choice')),
+  chooser: ActorId.parse('teams:t/hart')!,
+  person: PersonName.parse('hart')!,
+  row: everyoneSonnet,
+  rules: rules,
+  settings: opus,
+  effortChosen: Effort.high,
+);
 final proposed = EntryId.of(utf8.encode('a proposal'));
 final lease = EntryId.of(utf8.encode('a lease'));
 
@@ -97,16 +117,39 @@ void main() {
       'bytes', () {
     for (final reach in reaches) {
       for (final decision in [
-        const Allow.withNoPaths(by: DecidedBy.rules),
+        Allow.withNoPaths(by: byRow),
         const Allow.withNoPaths(by: null),
+        const Allow.withNoPaths(by: AllowedByPerson()),
         Allow(
-          by: DecidedBy.rules,
+          by: byRow,
           grantedPathPrefixes: [PathPrefix.parse('/v3/conversations/')!],
         ),
-        Deny('leased elsewhere', by: DecidedBy.rules, reliedOn: [lease]),
-        const Deny('stopped', by: DecidedBy.person),
-        Allow.toReplyTo(ownSlack, asSignIn: hart, by: DecidedBy.rules),
-        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
+        Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
+        const Deny(RefusedByPerson('stopped')),
+        Deny(NoRowCovers(rules: rules)),
+        Deny(
+          GrantWithdrawn(everyoneSonnet, allowedBefore: lease, rules: rules),
+        ),
+        const Deny(NoRulesEntry()),
+        Deny(UnreadableRules(entry: rules)),
+        Allow.toReplyTo(ownSlack, asSignIn: hart, by: byRow),
+        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
+        Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+        Allow.toCallTheModel(
+          CallGoesAsChoice.of(
+            allowedChoice,
+            decision: choiceDecision,
+            rules: rules,
+          ),
+          reliedOn: [choiceDecision],
+        ),
+        Allow.toCallTheModel(
+          CallGoesAsStartingModelAfterWithdrawal(
+            sonnet,
+            withdrawn: choiceDecision,
+            rules: rules,
+          ),
+        ),
       ]) {
         final d = decided(reach, decision);
         final back = readBack(written(d));
@@ -142,7 +185,7 @@ void main() {
       written(
         decided(
           reaches.last,
-          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
+          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
         ),
       ),
     );
@@ -157,28 +200,22 @@ void main() {
 
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
-    Object? reachOf(Reach r) => throughText(
-      written(decided(r, const Allow.withNoPaths(by: DecidedBy.rules))),
-    ).asUncheckedMap()['reach'];
+    Object? reachOf(Reach r) =>
+        throughText(written(decided(r, Allow.withNoPaths(by: byRow))))
+            .asUncheckedMap()['reach'];
     expect(reachOf(reaches[0]), {'program': 'read', 'input': 'a.dart'});
     expect(reachOf(reaches[5]), {
       'program': 'read-bytes',
       'input': 'report.docx',
     });
     expect(
-      readBack(
-        written(
-          decided(reaches[5], const Allow.withNoPaths(by: DecidedBy.rules)),
-        ),
-      ).reach,
+      readBack(written(decided(reaches[5], Allow.withNoPaths(by: byRow))))
+          .reach,
       isA<Reads>().having((r) => r.as, 'as', ReadsAs.bytes),
     );
     expect(
-      readBack(
-        written(
-          decided(reaches[6], const Allow.withNoPaths(by: DecidedBy.rules)),
-        ),
-      ).reach,
+      readBack(written(decided(reaches[6], Allow.withNoPaths(by: byRow))))
+          .reach,
       isA<FetchesFromWeb>()
           .having((r) => r.path.value, 'path', '/v1.0/drives/d/items/i/content')
           .having((r) => r.signIn, 'signIn', hart)
@@ -192,9 +229,7 @@ void main() {
       ),
     );
     final back = readBack(
-      written(
-        decided(reaches[3], const Allow.withNoPaths(by: DecidedBy.rules)),
-      ),
+      written(decided(reaches[3], Allow.withNoPaths(by: byRow))),
     );
     expect(
       back.reach,
@@ -206,15 +241,12 @@ void main() {
           }),
     );
     expect(
-      readBack(
-        written(
-          decided(reaches[4], const Allow.withNoPaths(by: DecidedBy.rules)),
-        ),
-      ).reach,
+      readBack(written(decided(reaches[4], Allow.withNoPaths(by: byRow))))
+          .reach,
       isA<CallsTheModel>().having(
-        (r) => r.model,
-        'model',
-        ModelName.parse('claude-opus-5-5'),
+        (r) => r.call.request,
+        'request',
+        EntryId.of(utf8.encode('a model request')),
       ),
     );
   });
@@ -222,12 +254,14 @@ void main() {
   test('an allow granting no path writes no prefixes, so it keeps the bytes '
       'it had before prefixes existed', () {
     expect(
-      throughText(
-        written(
-          decided(reaches[0], const Allow.withNoPaths(by: DecidedBy.rules)),
-        ),
-      ).asUncheckedMap()['decision'],
-      {'allow': true, 'by': 'rules'},
+      throughText(written(decided(reaches[0], Allow.withNoPaths(by: byRow))))
+          .asUncheckedMap()['decision'],
+      {
+        'allow': true,
+        'by': {
+          'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
+        },
+      },
     );
   });
 
@@ -239,11 +273,143 @@ void main() {
     expect(byOf(readBack(json).decision), isNull);
   });
 
+  test(
+    'a model call reads back to the settings, effort and row it went as',
+    () {
+      ({ModelAndSignIn settings, Effort? effort, Object? by})? asWent(
+        Decision decision,
+      ) => switch (readBack(written(decided(reaches[4], decision))).decision) {
+        Allow(grantedCall: final call?, :final by) => (
+          settings: call.settings,
+          effort: call.effort,
+          by: by,
+        ),
+        Allow() || Deny() => null,
+      };
+
+      expect(
+        asWent(
+          Allow.toCallTheModel(
+            CallGoesAsChoice.of(
+              allowedChoice,
+              decision: choiceDecision,
+              rules: rules,
+            ),
+          ),
+        ),
+        (settings: opus, effort: Effort.high, by: byRow),
+      );
+      expect(
+        asWent(
+          Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+        ),
+        (
+          settings: sonnet,
+          effort: null,
+          by: AllowedByStartingModel(rules: rules),
+        ),
+      );
+      expect(
+        asWent(
+          Allow.toCallTheModel(
+            CallGoesAsStartingModelAfterWithdrawal(
+              sonnet,
+              withdrawn: choiceDecision,
+              rules: rules,
+            ),
+          ),
+        ),
+        (
+          settings: sonnet,
+          effort: null,
+          by: AllowedByStartingModel(rules: rules),
+        ),
+      );
+    },
+  );
+
+  test('a model call writes what it went as once, in grantedCall', () {
+    expect(
+      throughText(
+        written(
+          decided(
+            reaches[4],
+            Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+          ),
+        ),
+      ).asUncheckedMap()['decision'],
+      {
+        'allow': true,
+        'grantedCall': {
+          'startingModel': {
+            'settings': {
+              'signIn': 'nick-claude-team',
+              'model': 'claude-sonnet-5-5',
+            },
+            'rules': rules.hex,
+          },
+        },
+      },
+    );
+  });
+
+  test('a denial reads back to its reason and the words the model is told', () {
+    for (final (reason, words) in [
+      (NoRowCovers(rules: rules), 'no rule covers it'),
+      (
+        GrantWithdrawn(everyoneSonnet, allowedBefore: lease, rules: rules),
+        'rule everyone-sonnet no longer covers it',
+      ),
+      (const NoRulesEntry(), 'no rules for this trajectory yet'),
+      (const RefusedByPerson('stopped'), 'stopped'),
+    ]) {
+      final back = readBack(written(decided(reaches[0], Deny(reason))));
+      expect(
+        switch (back.decision) {
+          Deny(:final reason, :final why, :final by) => (
+            reason.runtimeType,
+            why,
+            by,
+          ),
+          Allow() => null,
+        },
+        (reason.runtimeType, words, reason.by),
+      );
+    }
+  });
+
+  test('an allowed settings choice reads back as it was written, strictly', () {
+    final json = throughText(allowedChoice.toJson());
+    final back = AirlockAllowedCallSettingsChoice.fromJson(json);
+    expect(jsonEncode(back.toJson()), jsonEncode(allowedChoice.toJson()));
+    expect(back.effortChosen, Effort.high);
+    expect(back.person, PersonName.parse('hart'));
+    String? whyNot(String key, Object? value) {
+      try {
+        AirlockAllowedCallSettingsChoice.fromJson(
+          throughText({...json.asUncheckedMap(), key: value}),
+        );
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+
+    for (final (key, value, said) in [
+      ('effortChosen', null, 'allowedChoice.effortChosen'),
+      ('effortChosen', 'HIGH', 'allowedChoice.effortChosen: not an effort'),
+      ('chooser', 'no colon', 'allowedChoice.chooser: not an actor'),
+      ('row', '', 'allowedChoice.row: not a rule name'),
+      ('settings', {'model': 'claude-opus-5-5'}, 'allowedChoice.settings'),
+      ('extra', 1, 'allowedChoice: unexpected'),
+    ]) {
+      expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
+    }
+  });
+
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
-      written(
-        decided(reaches[0], const Allow.withNoPaths(by: DecidedBy.rules)),
-      ),
+      written(decided(reaches[0], Allow.withNoPaths(by: byRow))),
     ).asUncheckedMap();
     String? whyNot(String key, Object? value) {
       try {
@@ -269,11 +435,139 @@ void main() {
       ('reach', {'program': 'delete', 'input': 'a'}, 'decided.reach.program'),
       ('reach', {'program': 'read', 'input': 42}, 'decided.reach.input'),
       ('reach', 'read a.dart', 'decided.reach'),
+      (
+        'reach',
+        {'program': 'read', 'input': 'a.dart', 'as': 'root'},
+        'decided.reach: unexpected',
+      ),
+      ('signedBy', 'the airlock', 'decided: unexpected'),
       ('decision', {'allow': true, 'by': 'robot'}, 'decided.decision.by'),
       (
         'decision',
         {'allow': false, 'why': 'no'},
-        'decided.decision.by: missing on a denial',
+        'decided.decision.why: not a case: no',
+      ),
+      (
+        'decision',
+        {'allow': false, 'why': 'noRulesEntry', 'by': 'rules'},
+        'decided.decision: unexpected',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': 'person',
+          'grantedCall': {
+            'startingModel': {'settings': sonnet.toJson(), 'rules': rules.hex},
+          },
+        },
+        'decided.decision: grants a model call and something else',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'grantedCall': {
+            'choice': {
+              'decision': choiceDecision.hex,
+              'settings': opus.toJson(),
+              'row': 'everyone-sonnet',
+              'rules': rules.hex,
+            },
+          },
+        },
+        'decided.decision.grantedCall.choice.effort',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'grantedCall': {'chosenByRobot': <String, Object?>{}},
+        },
+        'decided.decision.grantedCall: not a case: chosenByRobot',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': 'person',
+          'grantedReply': {
+            'to': encodeReplyEndpoint(ownSlack),
+            'asSignIn': 'hart-bot',
+          },
+        },
+        'decided.decision.by: a reply is allowed by a row',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': {
+            'person': <String, Object?>{'until': 'tomorrow'},
+          },
+        },
+        'decided.decision.by.person: carries no value',
+      ),
+      (
+        'decision',
+        {
+          'allow': false,
+          'why': {
+            'noRulesEntry': <String, Object?>{'rules': rules.hex},
+          },
+        },
+        'decided.decision.why.noRulesEntry: carries no value',
+      ),
+      (
+        'decision',
+        {
+          'allow': false,
+          'why': {'refusedByRules': 3},
+        },
+        'decided.decision.why: its words are not a string',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': {
+            'startingModel': {'rules': rules.hex},
+          },
+        },
+        'decided.decision.by: only a model call is allowed by the starting '
+            'model',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': {
+            'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
+          },
+          'grantedReply': {
+            'to': encodeReplyEndpoint(ownSlack),
+            'asSignIn': 'hart-bot',
+            'until': 'tomorrow',
+          },
+        },
+        'decided.decision.grantedReply: unexpected',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'grantedCall': null,
+          'by': {
+            'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
+          },
+        },
+        'decided.decision.grantedCall: null',
+      ),
+      ('decision', {'allow': true, 'by': null}, 'decided.decision.by: null'),
+      (
+        'decision',
+        {'allow': false, 'why': 'noRulesEntry', 'reliedOn': null},
+        'decided.decision.reliedOn: null',
       ),
       (
         'decision',
@@ -309,7 +603,7 @@ void main() {
         'decision',
         {
           'allow': true,
-          'by': 'rules',
+          'by': 'person',
           'grantedPathPrefixes': ['/v3'],
         },
         'decided.decision.grantedPathPrefixes[0]: not a path prefix',
@@ -320,7 +614,8 @@ void main() {
   });
 }
 
-/// Whom [decision] was made by; null for an allow no rule governs.
-DecidedBy? byOf(Decision decision) => switch (decision) {
-  Allow(by: final DecidedBy? by) || Deny(by: final DecidedBy? by) => by,
+/// What [decision] was made by; null for an allow no rule governs.
+Object? byOf(Decision decision) => switch (decision) {
+  Allow(:final by) => by,
+  Deny(:final by) => by,
 };
