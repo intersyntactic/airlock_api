@@ -33,7 +33,7 @@ Reach _reachFromJson(JsonObject json, String field) {
   _exactly(field, json, const {'program', 'executable', 'input'});
   final name = json.string('program');
   final program =
-      _programNamed(name, json.raw('executable')) ??
+      _parseProgram(name, json.raw('executable')) ??
       (throw FormatException('$field.program: not a program: $name'));
   return program._work(json.raw('input'), '$field.input').reach;
 }

@@ -152,6 +152,7 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
 
 /// [raw] read back as `_allowedByToJson` wrote it.
 AllowedBy _allowedByFromJson(Object? raw, String field) =>
+    // wire-ok: reads the case name a recorded decision's JSON carries
     switch (_soleCase(raw, field, const {'person'})) {
       ('person', _) => const AllowedByPerson(),
       ('row', final body) => _at('$field.row', () {
@@ -173,6 +174,7 @@ AllowedBy _allowedByFromJson(Object? raw, String field) =>
     };
 
 /// [raw] read back as `_denialToJson` wrote it.
+// wire-ok: reads the case name a recorded decision's JSON carries
 DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   raw,
   field,
