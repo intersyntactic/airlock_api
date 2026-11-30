@@ -64,6 +64,10 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
   })!,
 )!;
 
+final ownWhatsApp = RepliesThroughDriverToAddress(
+  AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
+);
+
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
 final proposed = EntryId.of(utf8.encode('a proposal'));
 final lease = EntryId.of(utf8.encode('a lease'));
@@ -102,6 +106,7 @@ void main() {
         Deny('leased elsewhere', by: DecidedBy.rules, reliedOn: [lease]),
         const Deny('stopped', by: DecidedBy.person),
         Allow.toReplyTo(ownSlack, asSignIn: hart, by: DecidedBy.rules),
+        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
       ]) {
         final d = decided(reach, decision);
         final back = readBack(written(d));

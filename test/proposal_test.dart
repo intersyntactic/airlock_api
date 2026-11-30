@@ -165,6 +165,23 @@ void main() {
     );
   });
 
+  test('a reply a driver sent reads back as posted to its address', () {
+    final to = RepliesThroughDriverToAddress(
+      AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
+    );
+    final posted = PostedThroughDriverToAddress.answering(
+      to,
+      SourceMessageId.parse('3EB0C767D26A1D9B')!,
+    );
+    final program = Program.replyToOwnConversation;
+    final json = jsonDecode(jsonEncode(program.outcomeToJson(Ran([posted]))));
+    final back = switch (program.outcomeFromJson(json)) {
+      Ran(:final output) => output,
+      NothingRan() || StoppedPartway() => null,
+    };
+    expect(back, [posted]);
+  });
+
   test('what is not a proposal is rejected', () {
     final proposal = {
       'place': [1, 0, 0],
