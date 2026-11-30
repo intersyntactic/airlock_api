@@ -299,7 +299,7 @@ final class ProgramWithInput<I, O> implements ReadOfProgramWithInput {
     Object? input, {
     Object? executable,
   }) {
-    final p = _programNamed(program, executable);
+    final p = _parseProgram(program, executable);
     if (p == null) return NotAProgramWithInput('not a program: $program');
     try {
       return p._work(input);
@@ -332,9 +332,9 @@ final class NotAProgramWithInput implements ReadOfProgramWithInput {
   final String why;
 }
 
-/// The program [name] names, with [executable] the program's name when it
-/// is `start`.
-Program<Object?, Object?>? _programNamed(String name, Object? executable) =>
+/// The program [name] names, or null when none does, with [executable] the
+/// program's name when it is `start`.
+Program<Object?, Object?>? _parseProgram(String name, Object? executable) =>
     switch ((name, executable)) {
       ('read', null) => Program.read,
       ('read-bytes', null) => Program.readBytes,
