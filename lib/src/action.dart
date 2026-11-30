@@ -206,8 +206,8 @@ sealed class Program<I, O> {
 
   /// This program with the input [json] holds. Throws a [FormatException]
   /// when it holds none.
-  _Work<I, O> _work(Object? json, [String field = 'input']) =>
-      _Work(this, _wire.inputFromJson(json, field));
+  ProgramWithInput<I, O> _work(Object? json, [String field = 'input']) =>
+      ProgramWithInput._(this, _wire.inputFromJson(json, field));
 }
 
 /// Carries out each kind of [Program]: one method per program, each given

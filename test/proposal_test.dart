@@ -454,6 +454,81 @@ void main() {
     }
   });
 
+  group('ProgramWithInput.read', () {
+    final place = ProposedForTheReply.at(2, 0);
+
+    test('reads a program and its input as the airlock reads a proposal', () {
+      final read = ProgramWithInput.read('read', 'reports/q3.txt');
+      expect(
+        read,
+        isA<ProgramWithInput<Object?, Object?>>()
+            .having((w) => w.program, 'program', Program.read)
+            .having((w) => w.reach, 'reach', isA<Reads>()),
+      );
+      final body = switch (read) {
+        final ProgramWithInput<Object?, Object?> work => work.proposal(
+          at: place,
+        ),
+        NotAProgramWithInput(:final why) => fail(why),
+      };
+      expect(switch (ActionProposedByAgentLoop.read(body)) {
+        ActionProposedByAgentLoop(:final place, program: ReadFile()) => place,
+        _ => null,
+      }, place);
+    });
+
+    test('reads `start` by its executable', () {
+      expect(
+        ProgramWithInput.read('start', {
+          'args': ['--version'],
+        }, executable: 'dart'),
+        isA<ProgramWithInput<Object?, Object?>>().having(
+          (w) => w.program,
+          'program',
+          Executable.parse('dart'),
+        ),
+      );
+      expect(
+        ProgramWithInput.read('start', {
+          'args': ['--version'],
+        }),
+        isA<NotAProgramWithInput>(),
+        reason: 'start without an executable',
+      );
+      expect(
+        ProgramWithInput.read('start', ['--version'], executable: 'dart'),
+        isA<NotAProgramWithInput>(),
+      );
+    });
+
+    test('says why what it was given is not one, as the airlock would', () {
+      String? why(String program, Object? input) =>
+          switch (ProgramWithInput.read(program, input)) {
+            NotAProgramWithInput(:final why) => why,
+            ProgramWithInput() => null,
+          };
+      final unknown = why('delete', 'x');
+      expect(unknown, 'not a program: delete');
+      final badInput = why('fetch', {'origin': 'https://example.com'});
+      expect(badInput, isNotNull);
+      for (final (program, input, reason) in [
+        ('delete', 'x', unknown),
+        ('fetch', {'origin': 'https://example.com'}, badInput),
+      ]) {
+        expect(
+          _rejected(
+            jsonEncode({
+              'program': program,
+              'place': place.toJson(),
+              'input': input,
+            }),
+          ),
+          reason,
+        );
+      }
+    });
+  });
+
   test('names are checked once, at the boundary', () {
     expect(
       ['', ' ', 'git status', 'git\tlog'].map(Executable.parse),

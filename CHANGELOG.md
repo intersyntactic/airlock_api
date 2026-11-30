@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.2
+
+- `ProgramWithInput.read(program, input, executable:)`: a program and its
+  input JSON read as the airlock reads a proposal's, giving a typed
+  `ProgramWithInput` that writes its own proposal, or
+  `NotAProgramWithInput` with why. So an agent loop can check what a tool
+  built before writing it. `ActionProposedByAgentLoop.read` is built on
+  it, so the two can't disagree. What it accepts is unchanged; a proposal
+  bad in both place and input is now refused for its input.
+
 ## 0.26.1
 
 - `WritesReplyContentForDriver`: the writer for a reply a driver sends,
