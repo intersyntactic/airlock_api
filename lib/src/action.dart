@@ -12,7 +12,8 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
-import 'package:is_shapes/is_shapes.dart' show DecidedBy, EntryId, TrajectoryId;
+import 'package:is_shapes/is_shapes.dart'
+    show ActorId, DecidedBy, EntryId, PersonName, RuleName, TrajectoryId;
 
 part 'pool_user.dart';
 part 'wire_reading.dart';
@@ -21,6 +22,7 @@ part 'waiting_to_start.dart';
 part 'model_request.dart';
 part 'decision_entry.dart';
 part 'reply_requests.dart';
+part 'call_settings.dart';
 
 /// What a tool's code returns for a call: an action whose outcome it needs
 /// before it can answer, its answer, or that it could not answer. [A] is the
@@ -487,13 +489,15 @@ final class WebFetch {
   final BodyToKeep keep;
 }
 
-/// Asks the model, through the model driver, as the [ModelCallNamingRequestEntry]'s sign-in,
-/// with the system prompt and request its [ModelRequestFromPieces] entry holds.
+/// Asks the model, through the model driver, with the system prompt and
+/// request its [ModelRequestFromPieces] entry holds.
 ///
 /// The one action the loop proposes for itself rather than drawing from an
 /// intent in the model's reply: the loop holds no sign-in and has no
-/// network, so this is its only way to reach the model. The airlock allows
-/// it only as a sign-in the trajectory's rules let a model call go out as.
+/// network, so this is its only way to reach the model. It names no
+/// sign-in, model or effort: the airlock allows it as
+/// [Allow.toCallTheModel], with the settings the person's newest allowed
+/// choice names, or the rules' starting model when there is none.
 ///
 /// Once allowed, the airlock reads the [ModelRequestFromPieces] and each of
 /// its pieces from this trajectory's own chain, joins each text, checks it
@@ -532,40 +536,25 @@ Object? _modelReplyToJson(ModelReply reply) => reply.toJson();
 ModelReply _modelReplyFromJson(Object? json, String field) =>
     _at(field, () => ModelReply.fromJson(json));
 
-/// A model call a loop proposes: as which of the person's model sign-ins,
-/// to which model, and the [ModelRequestFromPieces] entry, written on its
-/// trajectory's chain before this, that holds exactly what is sent.
+/// A model call a loop proposes: the [ModelRequestFromPieces] entry,
+/// written on its trajectory's chain before this, that holds exactly what
+/// is sent. What it goes out as is the airlock's to grant.
 final class ModelCallNamingRequestEntry {
-  const ModelCallNamingRequestEntry({
-    required this.signIn,
-    required this.model,
-    required this.request,
-  });
-
-  final ModelSignInName signIn;
-  final ModelName model;
+  const ModelCallNamingRequestEntry({required this.request});
 
   /// The [ModelRequestFromPieces] entry.
   final EntryId request;
 }
 
 Object? _modelCallToJson(ModelCallNamingRequestEntry call) => {
-  'signIn': call.signIn.name,
-  'model': call.model.value,
   'request': call.request.hex,
 };
 
 ModelCallNamingRequestEntry _modelCallFromJson(Object? input, String field) {
   final json = _object(field, input);
   return _at(field, () {
-    _exactly(field, json, const {'signIn', 'model', 'request'});
+    _exactly(field, json, const {'request'});
     return ModelCallNamingRequestEntry(
-      signIn:
-          ModelSignInName.parse(json.string('signIn')) ??
-          (throw FormatException('$field.signIn: not a model sign-in name')),
-      model:
-          ModelName.parse(json.string('model')) ??
-          (throw FormatException('$field.model: not a model name')),
       request:
           EntryId.parse(json.string('request')) ??
           (throw FormatException('$field.request: not an entry id')),
@@ -653,16 +642,13 @@ final class RepliesToOwnConversation extends Reach {
   final ReplyContent content;
 }
 
-/// Reaches the model: [call] goes out as its sign-in, to its model, with the
-/// texts its [ModelRequestFromPieces] entry holds. A rule grants it by the sign-in,
-/// one the trajectory's rules let a model call go out as.
+/// Reaches the model: [call] goes out with the texts its
+/// [ModelRequestFromPieces] entry holds, as the [CallSettingsGranted] its
+/// [Allow] carries.
 final class CallsTheModel extends Reach {
   const CallsTheModel(this.call);
 
   final ModelCallNamingRequestEntry call;
-
-  ModelSignInName get signIn => call.signIn;
-  ModelName get model => call.model;
 }
 
 /// What the airlock decided about one action.
@@ -689,22 +675,33 @@ final class Allow extends Decision {
     super.reliedOn,
     required List<PathPrefix> grantedPathPrefixes,
   }) : grantedPathPrefixes = List.unmodifiable(grantedPathPrefixes),
-       grantedReply = null;
+       grantedReply = null,
+       grantedCall = null;
 
   /// An allowed action that makes no web request, so is granted no path.
   const Allow.withNoPaths({required this.by, super.reliedOn})
     : grantedPathPrefixes = const [],
-      grantedReply = null;
+      grantedReply = null,
+      grantedCall = null;
 
   /// An allowed [RepliesToOwnConversation], granted the trajectory's own
   /// endpoint [to] to post to, as [asSignIn].
   Allow.toReplyTo(
     ReplyEndpoint to, {
     required SignIn asSignIn,
-    required this.by,
+    required AllowedByRow this.by,
     super.reliedOn,
   }) : grantedPathPrefixes = const [],
-       grantedReply = (to: to, asSignIn: asSignIn);
+       grantedReply = (to: to, asSignIn: asSignIn),
+       grantedCall = null;
+
+  /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
+  /// allowed by is read from [call], so the two can't disagree.
+  Allow.toCallTheModel(CallSettingsGranted call, {super.reliedOn})
+    : grantedPathPrefixes = const [],
+      grantedReply = null,
+      grantedCall = call,
+      by = call.allowedBy;
 
   /// Where an allowed [RepliesToOwnConversation] posts and as whom: the
   /// endpoint the docking station recorded for the trajectory, never one
@@ -713,23 +710,157 @@ final class Allow extends Decision {
   /// refused before anything is sent.
   final ({ReplyEndpoint to, SignIn asSignIn})? grantedReply;
 
-  /// Whom it was allowed by, so the logbook tells "the rules let it
-  /// through" from "the person said yes"; null when no rule governs this
-  /// reach, such as a read or write bounded only by the file driver's root.
-  final DecidedBy? by;
+  /// The sign-in, model and effort an allowed [CallsTheModel] goes out as,
+  /// and why: the proposal names none of them. Null for every other reach,
+  /// and a model call allowed without one is refused before the driver is
+  /// reached.
+  final CallSettingsGranted? grantedCall;
+
+  /// What let it through, so the logbook can say which row of which rules
+  /// version allowed it, or that the person said yes; null when no rule
+  /// governs this reach, such as a read or write bounded only by the file
+  /// driver's root.
+  final AllowedBy? by;
 
   final List<PathPrefix> grantedPathPrefixes;
 }
 
-/// No driver carries the action out, because [why]; its continuation is handed
-/// [NothingRan] with that reason.
-final class Deny extends Decision {
-  const Deny(this.why, {required this.by, super.reliedOn});
+/// What let an action through.
+sealed class AllowedBy {
+  const AllowedBy();
+}
 
-  final String why;
+/// The row named [rule] of the rules version written as [rules].
+final class AllowedByRow extends AllowedBy {
+  const AllowedByRow(this.rule, {required this.rules});
+
+  final RuleName rule;
+  final EntryId rules;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByRow && other.rule == rule && other.rules == rules;
+
+  @override
+  int get hashCode => Object.hash(rule, rules);
+}
+
+/// The starting model of the rules version written as [rules]: granted by
+/// whoever wrote the rules, not by a row.
+final class AllowedByStartingModel extends AllowedBy {
+  const AllowedByStartingModel({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByStartingModel && other.rules == rules;
+
+  @override
+  int get hashCode => rules.hashCode;
+}
+
+/// The person said yes.
+final class AllowedByPerson extends AllowedBy {
+  const AllowedByPerson();
+
+  @override
+  bool operator ==(Object other) => other is AllowedByPerson;
+
+  @override
+  int get hashCode => (AllowedByPerson).hashCode;
+}
+
+/// No driver carries the action out, because of [reason]; its continuation
+/// is handed [NothingRan] with [why].
+final class Deny extends Decision {
+  const Deny(this.reason, {super.reliedOn});
+
+  final DenialReason reason;
+
+  /// Why, in words, for the model.
+  String get why => reason.why;
 
   /// Whom it was denied by.
-  final DecidedBy by;
+  DecidedBy get by => reason.by;
+}
+
+/// Why an action was denied.
+sealed class DenialReason {
+  const DenialReason();
+
+  /// Why, in words, for the model.
+  String get why;
+
+  /// Whom it was denied by.
+  DecidedBy get by => DecidedBy.rules;
+}
+
+/// No row of the rules version written as [rules] covers the action.
+final class NoRowCovers extends DenialReason {
+  const NoRowCovers({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  String get why => 'no rule covers it';
+}
+
+/// The row [rule], which allowed an action of this kind in the decision
+/// written as [allowedBefore], no longer covers it in the rules version
+/// written as [rules].
+final class GrantWithdrawn extends DenialReason {
+  const GrantWithdrawn(
+    this.rule, {
+    required this.allowedBefore,
+    required this.rules,
+  });
+
+  final RuleName rule;
+  final EntryId allowedBefore;
+  final EntryId rules;
+
+  @override
+  String get why => 'rule ${rule.value} no longer covers it';
+}
+
+/// The trajectory has no rules version yet, so nothing is allowed.
+final class NoRulesEntry extends DenialReason {
+  const NoRulesEntry();
+
+  @override
+  String get why => 'no rules for this trajectory yet';
+}
+
+/// The newest rules version, written as [entry], can't be read, so nothing
+/// is allowed until a readable one is written.
+final class UnreadableRules extends DenialReason {
+  const UnreadableRules({required this.entry});
+
+  final EntryId entry;
+
+  @override
+  String get why => 'the rules can not be read';
+}
+
+/// The rules refused it for a reason none of the other cases names, such
+/// as a reply with nowhere granted to post to.
+final class RefusedByRules extends DenialReason {
+  const RefusedByRules(this.why);
+
+  @override
+  final String why;
+}
+
+/// The person refused it, or stopped the trajectory.
+final class RefusedByPerson extends DenialReason {
+  const RefusedByPerson(this.why);
+
+  @override
+  final String why;
+
+  @override
+  DecidedBy get by => DecidedBy.person;
 }
 
 /// What the airlock decided about an action that would do [reach], on the

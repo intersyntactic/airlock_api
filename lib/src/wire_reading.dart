@@ -50,24 +50,41 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
     };
 
 Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
-  final by = switch (json.stringOrNull('by')) {
-    null => null,
-    final name =>
-      DecidedBy.values.asNameMap()[name] ??
-          (throw FormatException('$field.by: not rules or person')),
-  };
   final reliedOn = [
     for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
       EntryId.parse(hex) ??
           (throw FormatException('$field.reliedOn[$i]: not an entry id')),
   ];
   if (!json.boolean('allow')) {
+    _exactly(field, json, const {'allow', 'why', 'reliedOn'});
     return Deny(
-      json.string('why'),
-      by: by ?? (throw FormatException('$field.by: missing on a denial')),
+      _denialFromJson(json.raw('why'), '$field.why'),
       reliedOn: reliedOn,
     );
   }
+  _exactly(field, json, const {
+    'allow',
+    'by',
+    'reliedOn',
+    'grantedPathPrefixes',
+    'grantedReply',
+    'grantedCall',
+  });
+  if (json.raw('grantedCall') case final call?) {
+    if (json.raw('by') != null ||
+        json.raw('grantedPathPrefixes') != null ||
+        json.raw('grantedReply') != null) {
+      throw FormatException('$field: grants a model call and something else');
+    }
+    return Allow.toCallTheModel(
+      _callSettingsFromJson(call, '$field.grantedCall'),
+      reliedOn: reliedOn,
+    );
+  }
+  final by = switch (json.raw('by')) {
+    null => null,
+    final raw => _allowedByFromJson(raw, '$field.by'),
+  };
   final prefixes = [
     for (final (i, raw)
         in (json.stringsOrNull('grantedPathPrefixes') ?? []).indexed)
@@ -89,10 +106,87 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
       reply.raw('asSignIn'),
       '$field.grantedReply.asSignIn',
     ),
-    by: by,
+    by: switch (by) {
+      final AllowedByRow row => row,
+      AllowedByStartingModel() ||
+      AllowedByPerson() ||
+      null => throw FormatException('$field.by: a reply is allowed by a row'),
+    },
     reliedOn: reliedOn,
   );
 });
+
+/// The one case [raw] names, a bare word in [words] or an object with
+/// exactly one key, and that key's value; a [FormatException] naming
+/// [field] otherwise.
+(String, Object?) _soleCase(Object? raw, String field, Set<String> words) {
+  if (raw is String) {
+    if (words.contains(raw)) return (raw, null);
+    throw FormatException('$field: not a case: $raw');
+  }
+  final object = _object(field, raw);
+  if (object.keys.length != 1) {
+    throw FormatException('$field: not one case');
+  }
+  final key = object.keys.single;
+  return (key, object.raw(key));
+}
+
+/// [raw] read back as `_allowedByToJson` wrote it.
+AllowedBy _allowedByFromJson(Object? raw, String field) =>
+    switch (_soleCase(raw, field, const {'person'})) {
+      ('person', _) => const AllowedByPerson(),
+      ('row', final body) => _at('$field.row', () {
+        final json = _object('$field.row', body);
+        _exactly('$field.row', json, const {'rule', 'rules'});
+        return AllowedByRow(
+          _ruleName(json, 'rule', '$field.row'),
+          rules: _entryId(json, 'rules', '$field.row'),
+        );
+      }),
+      ('startingModel', final body) => _at('$field.startingModel', () {
+        final json = _object('$field.startingModel', body);
+        _exactly('$field.startingModel', json, const {'rules'});
+        return AllowedByStartingModel(
+          rules: _entryId(json, 'rules', '$field.startingModel'),
+        );
+      }),
+      (final other, _) => throw FormatException('$field: not a case: $other'),
+    };
+
+/// [raw] read back as `_denialToJson` wrote it.
+DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
+  raw,
+  field,
+  const {'noRulesEntry'},
+)) {
+  ('noRulesEntry', _) => const NoRulesEntry(),
+  ('noRowCovers', final body) => _at('$field.noRowCovers', () {
+    final json = _object('$field.noRowCovers', body);
+    _exactly('$field.noRowCovers', json, const {'rules'});
+    return NoRowCovers(rules: _entryId(json, 'rules', '$field.noRowCovers'));
+  }),
+  ('grantWithdrawn', final body) => _at('$field.grantWithdrawn', () {
+    final at = '$field.grantWithdrawn';
+    final json = _object(at, body);
+    _exactly(at, json, const {'rule', 'allowedBefore', 'rules'});
+    return GrantWithdrawn(
+      _ruleName(json, 'rule', at),
+      allowedBefore: _entryId(json, 'allowedBefore', at),
+      rules: _entryId(json, 'rules', at),
+    );
+  }),
+  ('unreadableRules', final body) => _at('$field.unreadableRules', () {
+    final json = _object('$field.unreadableRules', body);
+    _exactly('$field.unreadableRules', json, const {'entry'});
+    return UnreadableRules(
+      entry: _entryId(json, 'entry', '$field.unreadableRules'),
+    );
+  }),
+  ('refusedByRules', final String why) => RefusedByRules(why),
+  ('refusedByPerson', final String why) => RefusedByPerson(why),
+  (final other, _) => throw FormatException('$field: not a case: $other'),
+};
 
 /// What [read] reads from an object at [field], a field of the wrong shape
 /// named by its dotted path from [field]: checked_json names it by its key

@@ -39,20 +39,30 @@ Reach _reachFromJson(JsonObject json, String field) {
 
 Object? _decisionToJson(Decision decision) => {
   ...switch (decision) {
-    Allow(:final by, :final grantedPathPrefixes, :final grantedReply) => {
-      'allow': true,
-      // Each absent when no rule governs the reach, or when empty or not
-      // granted, as reliedOn is.
-      if (by != null) 'by': by.name,
-      if (grantedPathPrefixes.isNotEmpty)
-        'grantedPathPrefixes': [for (final p in grantedPathPrefixes) p.value],
-      if (grantedReply case (:final to, :final asSignIn))
-        'grantedReply': {
-          'to': encodeReplyEndpoint(to),
-          'asSignIn': encodeSignIn(asSignIn),
-        },
-    },
-    Deny(:final why, :final by) => {'allow': false, 'why': why, 'by': by.name},
+    Allow(
+      :final by,
+      :final grantedPathPrefixes,
+      :final grantedReply,
+      :final grantedCall,
+    ) =>
+      {
+        'allow': true,
+        // Each absent when no rule governs the reach, or when empty or not
+        // granted, as reliedOn is. A model call's `by` is read from its
+        // grantedCall, so it is written once, there.
+        if (grantedCall != null)
+          'grantedCall': _callSettingsToJson(grantedCall)
+        else if (by != null)
+          'by': _allowedByToJson(by),
+        if (grantedPathPrefixes.isNotEmpty)
+          'grantedPathPrefixes': [for (final p in grantedPathPrefixes) p.value],
+        if (grantedReply case (:final to, :final asSignIn))
+          'grantedReply': {
+            'to': encodeReplyEndpoint(to),
+            'asSignIn': encodeSignIn(asSignIn),
+          },
+      },
+    Deny(:final reason) => {'allow': false, 'why': _denialToJson(reason)},
   },
   // Absent when empty, so a decision kept before it existed reads back to
   // the same bytes.
@@ -63,3 +73,35 @@ Object? _decisionToJson(Decision decision) => {
 EntryId _proposedFromJson(JsonObject json, String field) =>
     EntryId.parse(json.stringOrNull('proposed') ?? '') ??
     (throw FormatException('$field.proposed: not an entry id'));
+
+/// [by] as the logbook holds it: a bare word for a case that carries
+/// nothing, a one-key object for one that carries a value.
+Object? _allowedByToJson(AllowedBy by) => switch (by) {
+  AllowedByRow(:final rule, :final rules) => {
+    'row': {'rule': rule.value, 'rules': rules.hex},
+  },
+  AllowedByStartingModel(:final rules) => {
+    'startingModel': {'rules': rules.hex},
+  },
+  AllowedByPerson() => 'person',
+};
+
+/// [reason] as the logbook holds it, as [_allowedByToJson] writes a case.
+Object? _denialToJson(DenialReason reason) => switch (reason) {
+  NoRowCovers(:final rules) => {
+    'noRowCovers': {'rules': rules.hex},
+  },
+  GrantWithdrawn(:final rule, :final allowedBefore, :final rules) => {
+    'grantWithdrawn': {
+      'rule': rule.value,
+      'allowedBefore': allowedBefore.hex,
+      'rules': rules.hex,
+    },
+  },
+  NoRulesEntry() => 'noRulesEntry',
+  UnreadableRules(:final entry) => {
+    'unreadableRules': {'entry': entry.hex},
+  },
+  RefusedByRules(:final why) => {'refusedByRules': why},
+  RefusedByPerson(:final why) => {'refusedByPerson': why},
+};
