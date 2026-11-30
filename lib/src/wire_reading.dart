@@ -57,6 +57,7 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
   ];
   if (!json.boolean('allow')) {
     _exactly(field, json, const {'allow', 'why', 'reliedOn'});
+    _noNulls(field, json);
     return Deny(
       _denialFromJson(json.raw('why'), '$field.why'),
       reliedOn: reliedOn,
@@ -70,6 +71,7 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
     'grantedReply',
     'grantedCall',
   });
+  _noNulls(field, json);
   if (json.raw('grantedCall') case final call?) {
     if (json.raw('by') != null ||
         json.raw('grantedPathPrefixes') != null ||
@@ -222,6 +224,14 @@ T _at<T>(String field, T Function() read) {
 /// over undecoded.
 JsonObject _object(String field, Object? json) =>
     JsonObject.parse(json) ?? (throw FormatException('$field: not an object'));
+
+/// Throws when a key of [json] is written as null: a reader can't tell it
+/// from an absent key, so the writer never writes one.
+void _noNulls(String field, JsonObject json) {
+  for (final key in json.keys) {
+    if (json.raw(key) == null) throw FormatException('$field.$key: null');
+  }
+}
 
 /// Throws unless every key of [json] is one of [keys].
 void _exactly(String field, JsonObject json, Set<String> keys) {

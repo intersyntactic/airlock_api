@@ -30,6 +30,7 @@ Object? _reachToJson(Reach reach) {
 /// [json] read back as the reach [_reachToJson] wrote. Throws a
 /// [FormatException] naming the part, from [field].
 Reach _reachFromJson(JsonObject json, String field) {
+  _exactly(field, json, const {'program', 'executable', 'input'});
   final name = json.string('program');
   final program =
       _programNamed(name, json.raw('executable')) ??

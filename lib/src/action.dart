@@ -233,6 +233,8 @@ abstract interface class CarriesOutEachProgram {
 
   Future<Outcome<WebResponse>>? fetchFromWeb(WebFetch fetch);
 
+  /// [call] sent as the sign-in, model and effort the airlock granted, in
+  /// [Allow.grantedCall]: the call names none of them.
   Future<Outcome<ModelReply>>? askTheModel(ModelCallNamingRequestEntry call);
 
   /// [content] posted to the endpoint and as the sign-in the airlock
@@ -900,9 +902,15 @@ final class AirlockDecisionOnAction<P> {
     JsonObject json,
     P? Function(Object? json) placeFromJson, [
     String field = 'decided',
-  ]) => _at(
-    field,
-    () => AirlockDecisionOnAction(
+  ]) => _at(field, () {
+    _exactly(field, json, const {
+      'trajectory',
+      'place',
+      'reach',
+      'decision',
+      'proposed',
+    });
+    return AirlockDecisionOnAction(
       TrajectoryId.parse(json.string('trajectory')) ??
           (throw FormatException('$field.trajectory: not a trajectory')),
       placeFromJson(json.raw('place')) ??
@@ -910,8 +918,8 @@ final class AirlockDecisionOnAction<P> {
       _reachFromJson(json.object('reach'), '$field.reach'),
       _decisionFromJson(json.object('decision'), '$field.decision'),
       proposed: _proposedFromJson(json, field),
-    ),
-  );
+    );
+  });
 
   /// This decision as the logbook holds it, for every reach, its place
   /// written by [placeToJson]. The reach is the program and input that

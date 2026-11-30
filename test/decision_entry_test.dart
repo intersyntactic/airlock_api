@@ -435,6 +435,12 @@ void main() {
       ('reach', {'program': 'delete', 'input': 'a'}, 'decided.reach.program'),
       ('reach', {'program': 'read', 'input': 42}, 'decided.reach.input'),
       ('reach', 'read a.dart', 'decided.reach'),
+      (
+        'reach',
+        {'program': 'read', 'input': 'a.dart', 'as': 'root'},
+        'decided.reach: unexpected',
+      ),
+      ('signedBy', 'the airlock', 'decided: unexpected'),
       ('decision', {'allow': true, 'by': 'robot'}, 'decided.decision.by'),
       (
         'decision',
@@ -545,6 +551,23 @@ void main() {
           },
         },
         'decided.decision.grantedReply: unexpected',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'grantedCall': null,
+          'by': {
+            'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
+          },
+        },
+        'decided.decision.grantedCall: null',
+      ),
+      ('decision', {'allow': true, 'by': null}, 'decided.decision.by: null'),
+      (
+        'decision',
+        {'allow': false, 'why': 'noRulesEntry', 'reliedOn': null},
+        'decided.decision.reliedOn: null',
       ),
       (
         'decision',
