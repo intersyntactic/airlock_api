@@ -95,8 +95,19 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
   ];
   final reply = json.objectOrNull('grantedReply');
   if (reply == null) {
-    return Allow(by: by, reliedOn: reliedOn, grantedPathPrefixes: prefixes);
+    return Allow(
+      by: switch (by) {
+        final AllowedByRowOrPerson by => by,
+        null => null,
+        AllowedByStartingModel() => throw FormatException(
+          '$field.by: only a model call is allowed by the starting model',
+        ),
+      },
+      reliedOn: reliedOn,
+      grantedPathPrefixes: prefixes,
+    );
   }
+  _exactly('$field.grantedReply', reply, const {'to', 'asSignIn'});
   if (prefixes.isNotEmpty) {
     throw FormatException('$field: grants both path prefixes and a reply');
   }
@@ -129,6 +140,11 @@ Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
     throw FormatException('$field: not one case');
   }
   final key = object.keys.single;
+  // A case in [words] carries nothing, so it is only ever the bare word: as
+  // an object, its value would be dropped on reading.
+  if (words.contains(key)) {
+    throw FormatException('$field.$key: carries no value, so is a bare word');
+  }
   return (key, object.raw(key));
 }
 
@@ -185,6 +201,9 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   }),
   ('refusedByRules', final String why) => RefusedByRules(why),
   ('refusedByPerson', final String why) => RefusedByPerson(why),
+  ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
+    '$field: its words are not a string',
+  ),
   (final other, _) => throw FormatException('$field: not a case: $other'),
 };
 

@@ -496,6 +496,60 @@ void main() {
         'decision',
         {
           'allow': true,
+          'by': {
+            'person': <String, Object?>{'until': 'tomorrow'},
+          },
+        },
+        'decided.decision.by.person: carries no value',
+      ),
+      (
+        'decision',
+        {
+          'allow': false,
+          'why': {
+            'noRulesEntry': <String, Object?>{'rules': rules.hex},
+          },
+        },
+        'decided.decision.why.noRulesEntry: carries no value',
+      ),
+      (
+        'decision',
+        {
+          'allow': false,
+          'why': {'refusedByRules': 3},
+        },
+        'decided.decision.why: its words are not a string',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': {
+            'startingModel': {'rules': rules.hex},
+          },
+        },
+        'decided.decision.by: only a model call is allowed by the starting '
+            'model',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': {
+            'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
+          },
+          'grantedReply': {
+            'to': encodeReplyEndpoint(ownSlack),
+            'asSignIn': 'hart-bot',
+            'until': 'tomorrow',
+          },
+        },
+        'decided.decision.grantedReply: unexpected',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
           'grantedPathPrefixes': ['/v3/'],
           'grantedReply': {
             'to': {

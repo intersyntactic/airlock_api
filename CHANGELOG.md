@@ -19,12 +19,15 @@ back, so it ships into a fresh logbook.
   person may choose settings at an effort. `effortChosen` is never null.
 - `Allow.by` is an `AllowedBy`: `AllowedByRow(rule, rules:)`,
   `AllowedByStartingModel(rules:)` or `AllowedByPerson`, in place of
-  `DecidedBy`. `Allow.toReplyTo` takes the `AllowedByRow` that let the
+  `DecidedBy`. `Allow` and `Allow.withNoPaths` take only an
+  `AllowedByRowOrPerson`, since only a model call is allowed by the
+  starting model. `Allow.toReplyTo` takes the `AllowedByRow` that let the
   reply.
 - `Deny(reason)` takes a `DenialReason`: `NoRowCovers`, `GrantWithdrawn`,
   `NoRulesEntry`, `UnreadableRules`, `RefusedByRules` or
   `RefusedByPerson`. `Deny.why` and `Deny.by` are read from it.
-- A recorded decision is read strictly: a key it doesn't know is refused.
+- A recorded decision is read strictly: a key it doesn't know is refused,
+  and so is a case that carries no value written as an object.
 - On `is_shapes` ^0.6.1, and exports `ActorId`, `PersonName` and
   `RuleName`.
 

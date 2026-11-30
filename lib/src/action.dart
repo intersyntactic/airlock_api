@@ -671,7 +671,7 @@ sealed class Decision {
 /// whole site.
 final class Allow extends Decision {
   Allow({
-    required this.by,
+    required AllowedByRowOrPerson? this.by,
     super.reliedOn,
     required List<PathPrefix> grantedPathPrefixes,
   }) : grantedPathPrefixes = List.unmodifiable(grantedPathPrefixes),
@@ -679,10 +679,12 @@ final class Allow extends Decision {
        grantedCall = null;
 
   /// An allowed action that makes no web request, so is granted no path.
-  const Allow.withNoPaths({required this.by, super.reliedOn})
-    : grantedPathPrefixes = const [],
-      grantedReply = null,
-      grantedCall = null;
+  const Allow.withNoPaths({
+    required AllowedByRowOrPerson? this.by,
+    super.reliedOn,
+  }) : grantedPathPrefixes = const [],
+       grantedReply = null,
+       grantedCall = null;
 
   /// An allowed [RepliesToOwnConversation], granted the trajectory's own
   /// endpoint [to] to post to, as [asSignIn].
@@ -730,8 +732,14 @@ sealed class AllowedBy {
   const AllowedBy();
 }
 
+/// A row of the rules, or the person: what can let through any action but
+/// a model call, which only [Allow.toCallTheModel] allows.
+sealed class AllowedByRowOrPerson extends AllowedBy {
+  const AllowedByRowOrPerson();
+}
+
 /// The row named [rule] of the rules version written as [rules].
-final class AllowedByRow extends AllowedBy {
+final class AllowedByRow extends AllowedByRowOrPerson {
   const AllowedByRow(this.rule, {required this.rules});
 
   final RuleName rule;
@@ -746,7 +754,8 @@ final class AllowedByRow extends AllowedBy {
 }
 
 /// The starting model of the rules version written as [rules]: granted by
-/// whoever wrote the rules, not by a row.
+/// whoever wrote the rules, not by a row. Only a model call is allowed by
+/// it, and only through [Allow.toCallTheModel].
 final class AllowedByStartingModel extends AllowedBy {
   const AllowedByStartingModel({required this.rules});
 
@@ -761,7 +770,7 @@ final class AllowedByStartingModel extends AllowedBy {
 }
 
 /// The person said yes.
-final class AllowedByPerson extends AllowedBy {
+final class AllowedByPerson extends AllowedByRowOrPerson {
   const AllowedByPerson();
 
   @override
