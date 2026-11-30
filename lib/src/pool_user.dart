@@ -66,5 +66,6 @@ final _digits = RegExp(r'^[1-9][0-9]*$');
 int? _numbered(String prefix, String s) {
   if (!s.startsWith('$prefix-')) return null;
   final rest = s.substring(prefix.length + 1);
-  return _digits.hasMatch(rest) ? int.parse(rest) : null;
+  // tryParse: a run of digits too long for an int is no pool user either.
+  return _digits.hasMatch(rest) ? int.tryParse(rest) : null;
 }
