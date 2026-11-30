@@ -137,6 +137,24 @@ void main() {
     }
   });
 
+  test('a reply granted to a driver reads back to that address', () {
+    final back = readBack(
+      written(
+        decided(
+          reaches.last,
+          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: DecidedBy.rules),
+        ),
+      ),
+    );
+    expect(
+      switch (back.decision) {
+        Allow(grantedReply: (:final to, :final asSignIn)) => (to, asSignIn),
+        Allow() || Deny() => null,
+      },
+      (ownWhatsApp, hart),
+    );
+  });
+
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
     Object? reachOf(Reach r) => throughText(
