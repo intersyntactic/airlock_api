@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_shapes/testing.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:test/test.dart';
 
@@ -9,7 +10,7 @@ import 'package:test/test.dart';
 TextFromPieces piecesOf(List<String> texts) => TextFromPieces(
   pieces: [
     for (final (i, text) in texts.indexed)
-      EntryId.of(utf8.encode('$i ${jsonEncode(ModelRequestPiece(text))}')),
+      fixtureEntryId('$i ${jsonEncode(ModelRequestPiece(text))}'),
   ],
   sha256: ObjectId.of(utf8.encode(texts.join())),
 );
@@ -25,7 +26,7 @@ void main() {
   final request = ModelRequestFromPieces(
     systemPrompt: piecesOf(system),
     request: piecesOf(asked),
-    builtFrom: [EntryId.of(utf8.encode('message 1'))],
+    builtFrom: [fixtureEntryId('message 1')],
   );
 
   test('each text joins only as its pieces hold it, in order', () {
