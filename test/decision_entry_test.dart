@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
     show Effort, ModelAndSignIn, ModelName, ModelSignInName;
@@ -33,7 +34,7 @@ final reaches = <Reach>[
   ]),
   CallsTheModel(
     ModelCallNamingRequestEntry(
-      request: EntryId.of(utf8.encode('a model request')),
+      request: fixtureEntryId('a model request'),
     ),
   ),
   Reads(RelativePath('report.docx'), as: ReadsAs.bytes),
@@ -67,7 +68,7 @@ final ownWhatsApp = RepliesThroughDriverToAddress(
 );
 
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
-final rules = EntryId.of(utf8.encode('a rules version'));
+final rules = fixtureEntryId('a rules version');
 final everyoneSonnet = RuleName.parse('everyone-sonnet')!;
 final byRow = AllowedByRow(everyoneSonnet, rules: rules);
 final sonnet = ModelAndSignIn(
@@ -78,10 +79,10 @@ final opus = ModelAndSignIn(
   signIn: ModelSignInName.parse('nick-claude-team')!,
   model: ModelName.parse('claude-opus-5-5')!,
 );
-final choiceDecision = EntryId.of(utf8.encode('an allowed choice'));
+final choiceDecision = fixtureEntryId('an allowed choice');
 final allowedChoice = AirlockAllowedCallSettingsChoice(
   trajectoryId: idOf('started root'),
-  choice: EntryId.of(utf8.encode('a settings choice')),
+  choice: fixtureEntryId('a settings choice'),
   chooser: ActorId.parse('teams:t/hart')!,
   person: PersonName.parse('hart')!,
   row: everyoneSonnet,
@@ -89,8 +90,8 @@ final allowedChoice = AirlockAllowedCallSettingsChoice(
   settings: opus,
   effortChosen: Effort.high,
 );
-final proposed = EntryId.of(utf8.encode('a proposal'));
-final lease = EntryId.of(utf8.encode('a lease'));
+final proposed = fixtureEntryId('a proposal');
+final lease = fixtureEntryId('a lease');
 
 AirlockDecisionOnAction<PlaceInTrajectory> decided(
   Reach reach,
@@ -246,7 +247,7 @@ void main() {
       isA<CallsTheModel>().having(
         (r) => r.call.request,
         'request',
-        EntryId.of(utf8.encode('a model request')),
+        fixtureEntryId('a model request'),
       ),
     );
   });
