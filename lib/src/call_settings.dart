@@ -127,8 +127,8 @@ final class CallGoesAsStartingModelAfterWithdrawal extends CallSettingsGranted {
 /// may choose [settings] at [effortChosen] on the trajectory named
 /// [trajectoryId], under the row [row] of the rules version written as
 /// [rules]. It answers the docking station's settings choice written as
-/// [choice]. Only an allowed choice is written; one no row covers changes
-/// nothing.
+/// [choice]. A choice it refuses changes nothing and is written as an
+/// [AirlockRefusedCallSettingsChoice] instead.
 ///
 /// Every later model call on the trajectory goes as the newest of these
 /// whose row still covers it, checked again against the newest rules at
@@ -216,6 +216,141 @@ final class AirlockAllowedCallSettingsChoice {
     'effortChosen': effortChosen.wire,
   };
 }
+
+/// The airlock's decision that the docking station's settings choice
+/// written as [choice], made by [chooser] on the trajectory named
+/// [trajectoryId], is refused, because of [reason]. Later model calls go
+/// as they would have without it; the entry is there so the person can be
+/// told why.
+///
+/// A kind of its own, never a case of [AirlockAllowedCallSettingsChoice],
+/// so reading the newest allowed choice can never pick up a refusal.
+final class AirlockRefusedCallSettingsChoice {
+  const AirlockRefusedCallSettingsChoice({
+    required this.trajectoryId,
+    required this.choice,
+    required this.chooser,
+    required this.reason,
+  });
+
+  /// The kind of the logbook entry the airlock keeps it as.
+  static const kind = 'airlock-refused-call-settings-choice';
+
+  /// [json] read back, strictly: a key it does not know, or a part that is
+  /// not what it names, throws a [FormatException] naming the part.
+  static AirlockRefusedCallSettingsChoice fromJson(
+    JsonObject json, [
+    String field = 'refusedChoice',
+  ]) => _at(field, () {
+    _exactly(field, json, const {'trajectory', 'choice', 'chooser', 'reason'});
+    return AirlockRefusedCallSettingsChoice(
+      trajectoryId:
+          TrajectoryId.parse(json.string('trajectory')) ??
+          (throw FormatException('$field.trajectory: not a trajectory')),
+      choice: _entryId(json, 'choice', field),
+      chooser:
+          ActorId.parse(json.string('chooser')) ??
+          (throw FormatException('$field.chooser: not an actor')),
+      reason: _choiceRefusalFromJson(json.raw('reason'), '$field.reason'),
+    );
+  });
+
+  final TrajectoryId trajectoryId;
+
+  /// The docking station's settings choice entry this answers.
+  final EntryId choice;
+
+  /// The account the person chose from.
+  final ActorId chooser;
+
+  final ChoiceRefusal reason;
+
+  Object? toJson() => {
+    'trajectory': trajectoryId.hex,
+    'choice': choice.hex,
+    'chooser': chooser.value,
+    'reason': _choiceRefusalToJson(reason),
+  };
+}
+
+/// Why the airlock refused a settings choice: [ChooserIsOnNoList],
+/// [NoRowLetsPersonChoose], or, as for any action, [NoRulesEntry] or
+/// [UnreadableRules].
+sealed class ChoiceRefusal {
+  /// Why, in words, for the person.
+  String get why;
+}
+
+/// The account that chose resolves to no one on the people list of the
+/// rules version written as [rules].
+final class ChooserIsOnNoList implements ChoiceRefusal {
+  const ChooserIsOnNoList({required this.rules});
+
+  final EntryId rules;
+
+  @override
+  String get why => 'the account that chose is not on the people list';
+}
+
+/// No row of the rules version written as [rules] lets [person] choose
+/// these settings at this effort.
+final class NoRowLetsPersonChoose implements ChoiceRefusal {
+  const NoRowLetsPersonChoose(this.person, {required this.rules});
+
+  final PersonName person;
+  final EntryId rules;
+
+  @override
+  String get why => 'no rule lets ${person.value} choose these settings';
+}
+
+/// [reason] as the logbook holds it: a bare word, or one key naming its
+/// case.
+Object? _choiceRefusalToJson(ChoiceRefusal reason) => switch (reason) {
+  ChooserIsOnNoList(:final rules) => {
+    'chooserIsOnNoList': {'rules': rules.hex},
+  },
+  NoRowLetsPersonChoose(:final person, :final rules) => {
+    'noRowLetsPersonChoose': {'person': person.value, 'rules': rules.hex},
+  },
+  NoRulesEntry() => 'noRulesEntry',
+  UnreadableRules(:final entry) => {
+    'unreadableRules': {'entry': entry.hex},
+  },
+};
+
+/// [raw] read back as [_choiceRefusalToJson] wrote it.
+ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
+    // wire-ok: reads the case name a recorded refusal's JSON carries
+    switch (_soleCase(raw, field, const {'noRulesEntry'})) {
+      ('noRulesEntry', _) => const NoRulesEntry(),
+      ('chooserIsOnNoList', final body) => _at('$field.chooserIsOnNoList', () {
+        final at = '$field.chooserIsOnNoList';
+        final json = _object(at, body);
+        _exactly(at, json, const {'rules'});
+        return ChooserIsOnNoList(rules: _entryId(json, 'rules', at));
+      }),
+      ('noRowLetsPersonChoose', final body) => _at(
+        '$field.noRowLetsPersonChoose',
+        () {
+          final at = '$field.noRowLetsPersonChoose';
+          final json = _object(at, body);
+          _exactly(at, json, const {'person', 'rules'});
+          return NoRowLetsPersonChoose(
+            PersonName.parse(json.string('person')) ??
+                (throw FormatException('$at.person: not a person')),
+            rules: _entryId(json, 'rules', at),
+          );
+        },
+      ),
+      ('unreadableRules', final body) => _at('$field.unreadableRules', () {
+        final at = '$field.unreadableRules';
+        final json = _object(at, body);
+        _exactly(at, json, const {'entry'});
+        return UnreadableRules(entry: _entryId(json, 'entry', at));
+      }),
+      (final other, _) => throw FormatException('$field: not a case: $other'),
+    };
 
 /// [call] as the logbook holds it: one key naming its case.
 Object? _callSettingsToJson(CallSettingsGranted call) => switch (call) {

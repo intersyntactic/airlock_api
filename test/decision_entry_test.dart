@@ -407,6 +407,83 @@ void main() {
     }
   });
 
+  test('a refused settings choice reads back as it was written, in each '
+      'case', () {
+    for (final reason in <ChoiceRefusal>[
+      ChooserIsOnNoList(rules: rules),
+      NoRowLetsPersonChoose(PersonName.parse('hart')!, rules: rules),
+      const NoRulesEntry(),
+      UnreadableRules(entry: rules),
+    ]) {
+      final refused = AirlockRefusedCallSettingsChoice(
+        trajectoryId: idOf('started root'),
+        choice: EntryId.of(utf8.encode('a settings choice')),
+        chooser: ActorId.parse('teams:t/hart')!,
+        reason: reason,
+      );
+      final back = AirlockRefusedCallSettingsChoice.fromJson(
+        throughText(refused.toJson()),
+      );
+      expect(jsonEncode(back.toJson()), jsonEncode(refused.toJson()));
+      expect(back.reason.runtimeType, reason.runtimeType);
+      expect(back.reason.why, reason.why);
+    }
+  });
+
+  test('a malformed refused settings choice is refused, naming the part', () {
+    final json = throughText(
+      AirlockRefusedCallSettingsChoice(
+        trajectoryId: idOf('started root'),
+        choice: EntryId.of(utf8.encode('a settings choice')),
+        chooser: ActorId.parse('teams:t/hart')!,
+        reason: NoRowLetsPersonChoose(PersonName.parse('hart')!, rules: rules),
+      ).toJson(),
+    );
+    String? whyNot(String key, Object? value) {
+      try {
+        AirlockRefusedCallSettingsChoice.fromJson(
+          throughText({...json.asUncheckedMap(), key: value}),
+        );
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+
+    for (final (key, value, said) in [
+      ('chooser', 'no colon', 'refusedChoice.chooser: not an actor'),
+      ('choice', 'not hex', 'refusedChoice.choice: not an entry id'),
+      ('reason', 'noRowLetsPersonChoose', 'refusedChoice.reason: not a case'),
+      (
+        'reason',
+        {'noRulesEntry': <String, Object?>{}},
+        'refusedChoice.reason.noRulesEntry',
+      ),
+      (
+        'reason',
+        {'noRowCovers': <String, Object?>{}},
+        'refusedChoice.reason: not a case',
+      ),
+      (
+        'reason',
+        {
+          'noRowLetsPersonChoose': {'person': '', 'rules': rules.hex},
+        },
+        'refusedChoice.reason.noRowLetsPersonChoose.person: not a person',
+      ),
+      (
+        'reason',
+        {
+          'chooserIsOnNoList': {'rules': rules.hex, 'extra': 1},
+        },
+        'refusedChoice.reason.chooserIsOnNoList: unexpected',
+      ),
+      ('extra', 1, 'refusedChoice: unexpected'),
+    ]) {
+      expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
+    }
+  });
+
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
       written(decided(reaches[0], Allow.withNoPaths(by: byRow))),

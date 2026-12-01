@@ -116,8 +116,14 @@ while (result is Action<ExecResult>) {
 - `AirlockAllowedCallSettingsChoice` (kind
   `airlock-allowed-call-settings-choice`): the airlock's decision that a
   person may choose these settings, at this effort, under a row of a rules
-  version. It answers the docking station's settings choice, and only an
-  allowed choice is written.
+  version. It answers the docking station's settings choice.
+- `AirlockRefusedCallSettingsChoice` (kind
+  `airlock-refused-call-settings-choice`): the airlock's decision that a
+  settings choice is refused, naming the choice it answers and a
+  `ChoiceRefusal`: `ChooserIsOnNoList`, `NoRowLetsPersonChoose`,
+  `NoRulesEntry` or `UnreadableRules`. A refused choice changes no call;
+  the entry is there so the person can be told why. It is a kind of its
+  own, so reading the newest allowed choice never picks up a refusal.
 
 ## Decisions
 
