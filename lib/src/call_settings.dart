@@ -273,6 +273,67 @@ final class AirlockRefusedCallSettingsChoice {
   };
 }
 
+/// The airlock's record that the choice it allowed in the decision written
+/// as [withdrawn] no longer covers the trajectory named [trajectoryId]: the
+/// rules version written as [rules] has no row for it, so model calls go as
+/// that version's starting model, [settings], until someone chooses again.
+///
+/// Written once, at the first model call that finds the choice withdrawn,
+/// never at each call after it, so the person is told once. A choice
+/// covered again and later withdrawn again is a new withdrawal and gets a
+/// new entry.
+final class AirlockWithdrewCallSettingsChoice {
+  const AirlockWithdrewCallSettingsChoice({
+    required this.trajectoryId,
+    required this.withdrawn,
+    required this.rules,
+    required this.settings,
+  });
+
+  /// The kind of the logbook entry the airlock keeps it as.
+  static const kind = 'airlock-withdrew-call-settings-choice';
+
+  /// [json] read back, strictly: a key it does not know, or a part that is
+  /// not what it names, throws a [FormatException] naming the part.
+  static AirlockWithdrewCallSettingsChoice fromJson(
+    JsonObject json, [
+    String field = 'withdrewChoice',
+  ]) => _at(field, () {
+    _exactly(field, json, const {
+      'trajectory',
+      'withdrawn',
+      'rules',
+      'settings',
+    });
+    return AirlockWithdrewCallSettingsChoice(
+      trajectoryId:
+          TrajectoryId.parse(json.string('trajectory')) ??
+          (throw FormatException('$field.trajectory: not a trajectory')),
+      withdrawn: _entryId(json, 'withdrawn', field),
+      rules: _entryId(json, 'rules', field),
+      settings: _settings(json, field),
+    );
+  });
+
+  final TrajectoryId trajectoryId;
+
+  /// The [AirlockAllowedCallSettingsChoice] entry no longer covered.
+  final EntryId withdrawn;
+
+  /// The rules version that no longer covers it.
+  final EntryId rules;
+
+  /// The starting model calls fall back to.
+  final ModelAndSignIn settings;
+
+  Object? toJson() => {
+    'trajectory': trajectoryId.hex,
+    'withdrawn': withdrawn.hex,
+    'rules': rules.hex,
+    'settings': settings.toJson(),
+  };
+}
+
 /// Why the airlock refused a settings choice: [ChooserIsOnNoList],
 /// [NoRowLetsPersonChoose], or, as for any action, [NoRulesEntry] or
 /// [UnreadableRules].

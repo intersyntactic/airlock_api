@@ -8,10 +8,12 @@ part of 'action.dart';
 // loop. The airlock has no door of its own.
 
 /// Where in its trajectory a loop proposed an action. A trajectory is a run
-/// of steps, each one model call and what it caused; a place names the
-/// [step], counted across the whole trajectory, and within it either the
-/// model call, an action of one of the intents the model's reply holds, or
-/// an action of the reply the loop makes from the model's final text. A
+/// of steps, each one model call and what it caused, or one airlock ruling
+/// on a settings choice and the reply that tells the person, with no model
+/// call; a place names the [step], counted across the whole trajectory, and
+/// within it either the model call, an action of one of the intents the
+/// model's reply holds, or an action of the reply the loop makes from the
+/// model's final text or from the ruling. A
 /// turn, a user's message through to its final reply, may take several
 /// steps; a place never counts turns. Each is fixed by what the logbook
 /// already holds, never by the order things ran in, so a loop that restarts
@@ -90,8 +92,9 @@ final class ProposedForTheModelCall extends PlaceInTrajectory {
 }
 
 /// The place of [action] of [step]'s reply, which the loop makes from the
-/// model's final text and no intent draws, such as running the program that
-/// builds the message and then sending what it built; the last of the step.
+/// model's final text, or from an airlock ruling at a step with no model
+/// call, and no intent draws, such as running the program that builds the
+/// message and then sending what it built; the last of the step.
 final class ProposedForTheReply extends PlaceInTrajectory {
   const ProposedForTheReply._(super.step, this.action) : super._();
 

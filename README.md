@@ -124,6 +124,15 @@ while (result is Action<ExecResult>) {
   `NoRulesEntry` or `UnreadableRules`. A refused choice changes no call;
   the entry is there so the person can be told why. It is a kind of its
   own, so reading the newest allowed choice never picks up a refusal.
+- `AirlockWithdrewCallSettingsChoice` (kind
+  `airlock-withdrew-call-settings-choice`): the airlock's record that an
+  allowed choice is no longer covered by the rules, naming the choice
+  withdrawn, the rules version, and the starting model calls fall back to.
+  It is written once, at the first model call that finds the choice
+  withdrawn, so the person is told once.
+
+Each of these three rulings can start a step of the agent loop's with no
+model call, only a reply that tells the person, at `ProposedForTheReply`.
 
 ## Decisions
 
