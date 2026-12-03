@@ -416,7 +416,7 @@ void main() {
     ]) {
       final refused = AirlockRefusedCallSettingsChoice(
         trajectoryId: idOf('started root'),
-        choice: EntryId.of(utf8.encode('a settings choice')),
+        choice: fixtureEntryId('a settings choice'),
         chooser: ActorId.parse('teams:t/hart')!,
         reason: reason,
       );
@@ -433,7 +433,7 @@ void main() {
     final json = throughText(
       AirlockRefusedCallSettingsChoice(
         trajectoryId: idOf('started root'),
-        choice: EntryId.of(utf8.encode('a settings choice')),
+        choice: fixtureEntryId('a settings choice'),
         chooser: ActorId.parse('teams:t/hart')!,
         reason: NoRowLetsPersonChoose(PersonName.parse('hart')!, rules: rules),
       ).toJson(),
