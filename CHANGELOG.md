@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.30.0
+
+Breaking only for code that names `LoopUser` or `Suit`; no wire format
+changed.
+
+- `LoopUser` and `Suit` are gone from this package. They live, unchanged,
+  in is_pool_user_vocabulary ^0.1.0: a program that names them depends on
+  it directly.
+
 ## 0.29.1
 
 - `AirlockWithdrewCallSettingsChoice`, kind

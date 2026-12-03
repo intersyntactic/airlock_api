@@ -15,7 +15,6 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_shapes/is_shapes.dart'
     show ActorId, DecidedBy, EntryId, PersonName, RuleName, TrajectoryId;
 
-part 'pool_user.dart';
 part 'wire_reading.dart';
 part 'proposal.dart';
 part 'waiting_to_start.dart';
