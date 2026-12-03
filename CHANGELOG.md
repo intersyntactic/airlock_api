@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.28.1
+
+- `AirlockRefusedCallSettingsChoice`, kind
+  `airlock-refused-call-settings-choice`: the airlock's decision that a
+  settings choice is refused, so the person can be told why. It names the
+  choice it answers, the chooser, and a sealed `ChoiceRefusal`:
+  `ChooserIsOnNoList(rules:)`, `NoRowLetsPersonChoose(person, rules:)`,
+  `NoRulesEntry` or `UnreadableRules`, the last two shared with
+  `DenialReason`. Read back strictly, like every recorded decision.
+
 ## 0.28.0
 
 Breaking: live rules. Call settings bind, and every decision names the

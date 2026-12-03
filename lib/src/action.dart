@@ -836,7 +836,7 @@ final class GrantWithdrawn extends DenialReason {
 }
 
 /// The trajectory has no rules version yet, so nothing is allowed.
-final class NoRulesEntry extends DenialReason {
+final class NoRulesEntry extends DenialReason implements ChoiceRefusal {
   const NoRulesEntry();
 
   @override
@@ -845,7 +845,7 @@ final class NoRulesEntry extends DenialReason {
 
 /// The newest rules version, written as [entry], can't be read, so nothing
 /// is allowed until a readable one is written.
-final class UnreadableRules extends DenialReason {
+final class UnreadableRules extends DenialReason implements ChoiceRefusal {
   const UnreadableRules({required this.entry});
 
   final EntryId entry;
