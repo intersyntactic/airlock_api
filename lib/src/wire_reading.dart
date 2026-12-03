@@ -143,12 +143,12 @@ GrantedWeb _grantedWebFromJson(
   switch (reach) {
     case MakesWebRequests(:final requests):
       counts(requests.length);
-      return GrantedWebRequests._([
+      return GrantedWebRequests._(reach, [
         for (final (i, request) in requests.indexed) bound(request, i),
       ]);
     case FetchesFromWeb(:final fetch):
       counts(1);
-      return GrantedFetch._(bound(fetch.asRequest, 0));
+      return GrantedFetch._(reach, bound(fetch.asRequest, 0));
     case Reads() ||
         Writes() ||
         Starts() ||

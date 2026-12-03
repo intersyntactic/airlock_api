@@ -717,14 +717,20 @@ sealed class Decision {
 sealed class GrantedWeb {
   const GrantedWeb();
 
+  /// The reach this was made from, whose requests it lets out.
+  Reach get reach;
+
   /// Each request this lets out, in order.
   List<GrantedRequest> get requests;
 }
 
 /// A [MakesWebRequests]' requests, each bound to its own redirect rule.
 final class GrantedWebRequests extends GrantedWeb {
-  GrantedWebRequests._(List<GrantedRequest> requests)
+  GrantedWebRequests._(this.reach, List<GrantedRequest> requests)
     : requests = List.unmodifiable(requests);
+
+  @override
+  final MakesWebRequests reach;
 
   @override
   final List<GrantedRequest> requests;
@@ -732,7 +738,10 @@ final class GrantedWebRequests extends GrantedWeb {
 
 /// A [FetchesFromWeb]' GET, bound to its redirect rule.
 final class GrantedFetch extends GrantedWeb {
-  const GrantedFetch._(this.request);
+  const GrantedFetch._(this.reach, this.request);
+
+  @override
+  final FetchesFromWeb reach;
 
   final GrantedRequest request;
 
@@ -752,13 +761,13 @@ GrantedWebRequests? _grantedWebRequests(
     if (bound == null) return null;
     granted.add(bound);
   }
-  return GrantedWebRequests._(granted);
+  return GrantedWebRequests._(reach, granted);
 }
 
 /// [reach]'s GET bound to [rule]; null when [GrantedRequest.under] refuses.
 GrantedFetch? _grantedFetch(FetchesFromWeb reach, RedirectRule rule) =>
     switch (GrantedRequest.under(reach.fetch.asRequest, rule)) {
-      final bound? => GrantedFetch._(bound),
+      final bound? => GrantedFetch._(reach, bound),
       null => null,
     };
 
@@ -1007,13 +1016,19 @@ final class RefusedByPerson extends DenialReason {
 /// where in its trajectory it is, and the airlock writes; nothing here computes
 /// one.
 final class AirlockDecisionOnAction<P> {
-  const AirlockDecisionOnAction(
+  /// The decision on [reach]. An allowed web action's reach is the one its
+  /// [Allow.grantedWeb] was made from, and [reach] is not read, so the
+  /// logbook records exactly the requests that are sent.
+  AirlockDecisionOnAction(
     this.trajectoryId,
     this.place,
-    this.reach,
+    Reach reach,
     this.decision, {
     required this.proposed,
-  });
+  }) : reach = switch (decision) {
+         Allow(grantedWeb: final granted?) => granted.reach,
+         Allow() || Deny() => reach,
+       };
 
   /// The kind of the logbook entry the airlock keeps it as.
   static const kind = 'airlock-decision-on-action';

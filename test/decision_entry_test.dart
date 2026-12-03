@@ -12,7 +12,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:test/test.dart';
 
-import 'fixtures.dart' show hart, idOf, teams, teamsMessageOf;
+import 'fixtures.dart' show hart, idOf, teams, teamsMessageOf, teamsPost;
 
 /// [json] as the logbook would hold it and give it back: JSON text.
 JsonObject throughText(Object? json) => JsonObject.decode(jsonEncode(json));
@@ -146,6 +146,34 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
 };
 
 void main() {
+  test('an allowed web action is recorded as the requests its allow sends, '
+      'whatever reach is passed beside it', () {
+    final sent = reaches.whereType<MakesWebRequests>().single;
+    final other = MakesWebRequests(
+      ChangingRequests.of([teamsPost('something else')])!,
+    );
+    final allow = Allow.toMakeWebRequests(
+      sent,
+      by: null,
+      ruleFor: (_) => const FollowsNoRedirect(),
+    )!;
+    final d = decided(other, allow);
+    expect(d.reach, same(sent));
+    final back = readBack(written(d));
+    expect(
+      (back.reach as MakesWebRequests) // cast-ok: written from sent above
+          .requests
+          .single
+          .body
+          ?.text,
+      sent.requests.single.body?.text,
+    );
+    expect(
+      decided(other, const Allow.withNoWebRequests(by: null)).reach,
+      same(other),
+    );
+  });
+
   test('a recorded web grant must fit the reach recorded beside it', () {
     final web = reaches.whereType<MakesWebRequests>().single;
     final read = reaches.whereType<Reads>().first;
