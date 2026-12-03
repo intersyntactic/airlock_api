@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.0
+
+Breaking only in what it resolves with; no type or wire format changed.
+
+- checked_json ^0.5.0 (was ^0.4.0), is_shapes ^0.7.0 (was ^0.6.1),
+  is_conversation_vocabulary ^0.3.3 and is_model_vocabulary ^0.5.1. A build
+  gets one version of each, so a program on is_airlock_api 0.29 needs every
+  other package it uses on checked_json 0.5 and is_shapes 0.7 too.
+- The tests make made-up ids with `package:is_shapes/testing.dart`, since
+  is_shapes 0.7.0 removes `EntryId.of` and `TrajectoryId.of`.
+
 ## 0.28.1
 
 - `AirlockRefusedCallSettingsChoice`, kind

@@ -1,10 +1,11 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_shapes/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final path = TrajectoryId.of(utf8.encode('started root'));
+  final path = TrajectoryId.startedBy(fixtureEntryId('started root'));
 
   test('a waiting-to-start entry reads back as it was written', () {
     final back = WaitingToStart.fromJson(

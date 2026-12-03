@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
@@ -79,9 +80,7 @@ final _each =
       ),
       _one(
         Program.askTheModel,
-        ModelCallNamingRequestEntry(
-          request: EntryId.of(utf8.encode('the request')),
-        ),
+        ModelCallNamingRequestEntry(request: fixtureEntryId('the request')),
         'askTheModel',
       ),
       _one(
@@ -342,7 +341,7 @@ void main() {
 
   test('a model call is proposed as `model` naming only its request, and '
       'read back strictly', () {
-    final request = EntryId.of(utf8.encode('the request'));
+    final request = fixtureEntryId('the request');
     final input = {'request': request.hex};
     String wire(Object? input) => jsonEncode({
       'program': 'model',
@@ -443,7 +442,7 @@ void main() {
   });
 
   test('a result reads back only with the proposal it answers, exactly', () {
-    final id = EntryId.of(utf8.encode('proposed'));
+    final id = fixtureEntryId('proposed');
     final refused = proposalRejectedToJson(id, 'why');
     expect(
       jsonEncode(refused),
