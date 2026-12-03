@@ -19,7 +19,7 @@ dependencies:
   is_outcome_vocabulary: ^0.1.0
   is_program_request_vocabulary: ^0.1.0
   is_relative_path_vocabulary: ^0.1.0
-  is_shapes: ^0.6.3
+  is_shapes: ^0.7.0
   is_sign_in_vocabulary: ^0.1.2
   is_web_address_vocabulary: ^0.1.1
   is_web_request_vocabulary: ^0.1.1
