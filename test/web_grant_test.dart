@@ -52,49 +52,70 @@ final class _RecordsWebRequests implements CarriesOutEachProgram {
   ) => null;
 }
 
-Allow _granting(List<RedirectRule> rules) =>
-    Allow(by: null, grantedRedirects: rules);
-
 RedirectRule _stayUnder(String prefix) =>
     RedirectsStayUnder(AddressPrefix.of(teams, PathPrefix.parse(prefix)!));
 
 void main() {
-  final two = ChangingRequests.of([teamsPost('a'), teamsPost('b')])!;
+  final a = teamsPost('a');
+  final b = teamsPost('b');
+  final two = ChangingRequests.of([a, b])!;
+  final reach = MakesWebRequests(two);
 
-  test('web requests reach the driver each bound to its own rule, in '
-      'order', () async {
+  test('web requests reach the driver as the allow holds them, each bound '
+      'to the rule chosen for it', () async {
+    final rules = {a: const FollowsNoRedirect(), b: _stayUnder('/v3/')};
+    final allowed = Allow.toMakeWebRequests(
+      reach,
+      by: null,
+      ruleFor: (request) => rules[request]!,
+    )!;
     final by = _RecordsWebRequests();
-    final rules = [const FollowsNoRedirect(), _stayUnder('/v3/')];
     final outcome = await Program.makeWebRequests.carriedOutBy(
       by,
       two,
-      _granting(rules),
+      allowed,
     );
     expect(outcome, isA<Ran<List<WebResponse>>>());
-    expect([for (final g in by.handed) g.redirects], rules);
-    expect([for (final g in by.handed) g.proposed], two.requests);
+    expect([for (final g in by.handed) g.proposed], [same(a), same(b)]);
+    expect([for (final g in by.handed) g.redirects], [rules[a], rules[b]]);
   });
 
-  test('nothing reaches the driver when the grant does not hold one rule a '
-      'request can take for each request', () async {
+  test('carrying out sends what the allow was decided for, never another '
+      'input of the same size', () async {
+    final allowed = Allow.toMakeWebRequests(
+      reach,
+      by: null,
+      ruleFor: (_) => const FollowsNoRedirect(),
+    )!;
+    final other = ChangingRequests.of([teamsPost('x'), teamsPost('y')])!;
+    final by = _RecordsWebRequests();
+    await Program.makeWebRequests.carriedOutBy(by, other, allowed);
+    expect([for (final g in by.handed) g.proposed], [same(a), same(b)]);
+  });
+
+  test('no allow is made when a rule cannot be granted to its request', () {
+    for (final (why, rule) in [
+      ('a prefix that does not cover it', _stayUnder('/elsewhere/')),
+      ("a second site that is the request's own", RedirectsTo.of(teams)!),
+    ]) {
+      expect(
+        Allow.toMakeWebRequests(reach, by: null, ruleFor: (_) => rule),
+        isNull,
+        reason: why,
+      );
+    }
+  });
+
+  test('nothing reaches the driver when the allow holds no grant of that '
+      'program', () async {
+    final fetchReach = FetchesFromWeb(
+      WebFetch(teams, path: conversation, keep: BodyToKeep.text),
+    );
     for (final (why, allowed) in [
-      ('no rules', const Allow.withNoWebRequests(by: null)),
-      ('too few', _granting([const FollowsNoRedirect()])),
+      ('no web grant', const Allow.withNoWebRequests(by: null)),
       (
-        'too many',
-        _granting([
-          const FollowsNoRedirect(),
-          const FollowsNoRedirect(),
-          const FollowsNoRedirect(),
-        ]),
-      ),
-      (
-        'a prefix that does not cover its request',
-        _granting([const FollowsNoRedirect(), _stayUnder('/elsewhere/')]),
-      ),
-      (
-        "a second site that is the request's own",
-        _granting([const FollowsNoRedirect(), RedirectsTo.of(teams)!]),
+        'a fetch grant',
+        Allow.toFetch(fetchReach, by: null, rule: const FollowsNoRedirect())!,
       ),
     ]) {
       final by = _RecordsWebRequests();
@@ -117,7 +138,11 @@ void main() {
       signIn: hart,
     );
     final bound = _RecordsWebRequests();
-    Program.fetch.carriedOutBy(bound, fetch, _granting([_stayUnder('/v3/')]));
+    Program.fetch.carriedOutBy(
+      bound,
+      fetch,
+      Allow.toFetch(FetchesFromWeb(fetch), by: null, rule: _stayUnder('/v3/'))!,
+    );
     expect(bound.handed.single.proposed.method, Method.get);
     expect(bound.handed.single.proposed.path, conversation);
     expect(bound.handed.single.proposed.signIn, hart);

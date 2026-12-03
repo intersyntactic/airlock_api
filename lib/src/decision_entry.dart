@@ -45,7 +45,7 @@ Object? _decisionToJson(Decision decision) => {
   ...switch (decision) {
     Allow(
       :final by,
-      :final grantedRedirects,
+      :final grantedWeb,
       :final grantedReply,
       :final grantedCall,
     ) =>
@@ -53,14 +53,16 @@ Object? _decisionToJson(Decision decision) => {
         'allow': true,
         // Each absent when no rule governs the reach, or when empty or not
         // granted, as reliedOn is. A model call's `by` is read from its
-        // grantedCall, so it is written once, there.
+        // grantedCall, so it is written once, there. A web grant writes
+        // only each request's rule: the reach beside it holds the requests.
         if (grantedCall != null)
           'grantedCall': _callSettingsToJson(grantedCall)
         else if (by != null)
           'by': _allowedByToJson(by),
-        if (grantedRedirects.isNotEmpty)
+        if (grantedWeb != null)
           'grantedRedirects': [
-            for (final r in grantedRedirects) encodeRedirectRule(r),
+            for (final g in grantedWeb.requests)
+              encodeRedirectRule(g.redirects),
           ],
         if (grantedReply case (:final to, :final asSignIn))
           'grantedReply': {

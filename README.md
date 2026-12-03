@@ -77,12 +77,15 @@ while (result is Action<ExecResult>) {
   no headers, and a body only with its content type. Any key a request
   doesn't carry, a redirect rule named by the tool included, is rejected
   when the proposal is read.
-- An `Allow` for either names the redirect rule each request was granted
-  (is_web_request_vocabulary's `RedirectRule`: follow none, stay under an
-  address prefix, or one hop to another https site), one per request.
-- Carrying either out binds each request to its rule, and the airlock's
-  driver methods take only those `GrantedRequest`s. An `Allow` without one
-  rule each request can take sends nothing.
+- An `Allow` for either is made from its reach
+  (`Allow.toMakeWebRequests(reach, ruleFor: ...)`, `Allow.toFetch(reach,
+  rule: ...)`) and holds that reach's own requests, each bound to its
+  redirect rule (is_web_request_vocabulary's `GrantedRequest` and
+  `RedirectRule`: follow none, stay under an address prefix, or one hop to
+  another https site).
+- Carrying either out sends the requests the `Allow` holds, and the
+  airlock's driver methods take only `GrantedRequest`s. An `Allow` with no
+  grant of that program's kind sends nothing.
 
 ## A reply
 

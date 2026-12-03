@@ -112,7 +112,98 @@ AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) =>
       PlaceInTrajectory.parse,
     );
 
+final _underConversations = RedirectsStayUnder(
+  AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
+);
+
+/// The web allows [reach] can be granted, built from it; none for a reach
+/// that makes no web request.
+List<Allow> webAllowsOf(Reach reach) => switch (reach) {
+  MakesWebRequests() => [
+    Allow.toMakeWebRequests(
+      reach,
+      by: byRow,
+      ruleFor: (_) => _underConversations,
+    )!,
+    Allow.toMakeWebRequests(
+      reach,
+      by: null,
+      ruleFor: (_) => const FollowsNoRedirect(),
+    )!,
+  ],
+  FetchesFromWeb() => [
+    Allow.toFetch(
+      reach,
+      by: byRow,
+      rule: RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
+    )!,
+  ],
+  Reads() ||
+  Writes() ||
+  Starts() ||
+  CallsTheModel() ||
+  RepliesToOwnConversation() => [],
+};
+
 void main() {
+  test('a recorded web grant must fit the reach recorded beside it', () {
+    final web = reaches.whereType<MakesWebRequests>().single;
+    final read = reaches.whereType<Reads>().first;
+    Object? entryWith(Reach reach, Object? rules) => {
+      ...switch (written(
+        decided(reach, const Allow.withNoWebRequests(by: null)),
+      )) {
+        final Map<String, Object?> json => json,
+        _ => throw StateError('a decision is written as an object'),
+      },
+      'decision': {'allow': true, 'grantedRedirects': rules},
+    };
+    String? whyNot(Object? json) {
+      try {
+        readBack(json);
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+
+    const none = {'rule': 'none'};
+    expect(whyNot(entryWith(web, [none])), isNull);
+    expect(
+      whyNot(entryWith(web, [none, none])),
+      startsWith(
+        'decided.decision.grantedRedirects: not one rule for each request',
+      ),
+    );
+    expect(
+      whyNot(entryWith(web, <Object?>[])),
+      startsWith(
+        'decided.decision.grantedRedirects: not one rule for each request',
+      ),
+    );
+    expect(
+      whyNot(
+        entryWith(web, [
+          {
+            'rule': 'stayUnder',
+            'under': {'origin': '$teams', 'pathPrefix': '/elsewhere/'},
+          },
+        ]),
+      ),
+      startsWith(
+        'decided.decision.grantedRedirects[0]: cannot be granted to its '
+        'request',
+      ),
+    );
+    expect(
+      whyNot(entryWith(read, [none])),
+      startsWith(
+        'decided.decision.grantedRedirects: granted to a reach with no web '
+        'request',
+      ),
+    );
+  });
+
   test('a decision of every reach reads back as it was written, to the same '
       'bytes', () {
     for (final reach in reaches) {
@@ -120,21 +211,7 @@ void main() {
         Allow.withNoWebRequests(by: byRow),
         const Allow.withNoWebRequests(by: null),
         const Allow.withNoWebRequests(by: AllowedByPerson()),
-        Allow(
-          by: byRow,
-          grantedRedirects: [
-            RedirectsStayUnder(
-              AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
-            ),
-          ],
-        ),
-        Allow(
-          by: byRow,
-          grantedRedirects: [
-            const FollowsNoRedirect(),
-            RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
-          ],
-        ),
+        ...webAllowsOf(reach),
         Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
         const Deny(RefusedByPerson('stopped')),
         Deny(NoRowCovers(rules: rules)),
@@ -171,11 +248,20 @@ void main() {
         expect(back.decision.runtimeType, decision.runtimeType, reason: why);
         expect(byOf(back.decision), byOf(decision), reason: why);
         expect(back.decision.reliedOn, decision.reliedOn, reason: why);
-        if (decision case Allow(:final grantedRedirects)) {
+        if (decision case Allow(:final grantedWeb)) {
+          final backWeb =
+              (back.decision as Allow) // cast-ok: same type checked above
+                  .grantedWeb;
+          expect(backWeb.runtimeType, grantedWeb.runtimeType, reason: why);
           expect(
-            (back.decision as Allow)
-                .grantedRedirects, // cast-ok: same type checked above
-            grantedRedirects,
+            [
+              for (final g in backWeb?.requests ?? <GrantedRequest>[])
+                g.redirects,
+            ],
+            [
+              for (final g in grantedWeb?.requests ?? <GrantedRequest>[])
+                g.redirects,
+            ],
             reason: why,
           );
           expect(

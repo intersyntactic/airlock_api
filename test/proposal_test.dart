@@ -54,8 +54,24 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
   ) async => const NothingRan('replyToOwnConversation');
 }
 
-/// An allowed web action of one request, following no redirect.
-final _oneRule = Allow(by: null, grantedRedirects: [const FollowsNoRedirect()]);
+/// An allow for [reach], following no redirect when it reaches the web.
+Allow _allowing(Reach reach) => switch (reach) {
+  MakesWebRequests() => Allow.toMakeWebRequests(
+    reach,
+    by: null,
+    ruleFor: (_) => const FollowsNoRedirect(),
+  )!,
+  FetchesFromWeb() => Allow.toFetch(
+    reach,
+    by: null,
+    rule: const FollowsNoRedirect(),
+  )!,
+  Reads() ||
+  Writes() ||
+  Starts() ||
+  CallsTheModel() ||
+  RepliesToOwnConversation() => const Allow.withNoWebRequests(by: null),
+};
 
 /// One input for every program, and the method that carries it out.
 final _each =
@@ -79,13 +95,11 @@ final _each =
         Program.makeWebRequests,
         ChangingRequests.of([teamsPost('hi')])!,
         'makeWebRequests',
-        allowed: _oneRule,
       ),
       _one(
         Program.fetch,
         WebFetch(teams, keep: BodyToKeep.text, signIn: hart),
         'fetchFromWeb',
-        allowed: _oneRule,
       ),
       _one(
         Program.askTheModel,
@@ -106,14 +120,10 @@ final _each =
   String Function(PlaceInTrajectory at) proposal,
   Reach Function() reach,
 })
-_one<I, O>(
-  Program<I, O> program,
-  I input,
-  String method, {
-  Allow allowed = const Allow.withNoWebRequests(by: null),
-}) => (
+_one<I, O>(Program<I, O> program, I input, String method) => (
   method: method,
-  carry: (by) => program.carriedOutBy(by, input, allowed),
+  carry: (by) =>
+      program.carriedOutBy(by, input, _allowing(program.reachOf(input))),
   proposal: (at) => program.proposal(input, at: at),
   reach: () => program.reachOf(input),
 );

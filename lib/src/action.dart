@@ -181,9 +181,10 @@ sealed class Program<I, O> {
   Reach reachOf(I input);
 
   /// [input], as [allowed] grants it, carried out by [by]'s method for this
-  /// program; null when [by] cannot run it. A web program hands [by] each
-  /// request bound to its own redirect rule, and sends nothing when
-  /// [allowed] doesn't hold one rule for each request.
+  /// program; null when [by] cannot run it. A web program sends the
+  /// requests [allowed] itself holds, each bound to its redirect rule
+  /// ([Allow.grantedWeb]), never [input]'s, and sends nothing when it holds
+  /// none of that program's kind.
   Future<Outcome<O>>? carriedOutBy(
     CarriesOutEachProgram by,
     I input,
@@ -394,26 +395,9 @@ final class ChangingRequests {
   final List<ProposedRequest> requests;
 }
 
-/// [requests] each bound to its redirect rule in [allowed], in order; null
-/// when the counts differ or [GrantedRequest.under] refuses a rule for its
-/// request.
-List<GrantedRequest>? _granted(List<ProposedRequest> requests, Allow allowed) {
-  final rules = allowed.grantedRedirects;
-  if (rules.length != requests.length) return null;
-  final granted = <GrantedRequest>[];
-  for (final (i, request) in requests.indexed) {
-    final bound = GrantedRequest.under(request, rules[i]);
-    if (bound == null) return null;
-    granted.add(bound);
-  }
-  return granted;
-}
-
-/// What a web program's carrying out comes to when its [Allow] doesn't
-/// grant a rule for each request: nothing is sent.
-const _notGranted = NothingRan(
-  'the grant does not hold a redirect rule for each request',
-);
+/// What a web program's carrying out comes to when its [Allow] holds no
+/// grant of that program's kind: nothing is sent.
+const _notGranted = NothingRan('the allow grants no web request of this kind');
 
 /// Makes [ProposedRequest]s to the web, exactly these, in order, each to
 /// its origin as its sign-in: what the tool that proposed them built.
@@ -422,10 +406,9 @@ const _notGranted = NothingRan(
 /// so the decision is about exactly what will be sent and can refuse any
 /// of it before a byte leaves. It checks where a body goes, never what it
 /// says. A request carries no headers, only a body with its content type.
-/// Once allowed, each request is bound to the redirect rule its
-/// [Allow.grantedRedirects] holds, and the web driver is given only those
-/// bound requests. It sends them in order and stops at the first that
-/// fails, without retrying.
+/// Once allowed, the web driver is given the requests the [Allow] itself
+/// holds, each bound to its redirect rule ([GrantedWebRequests]). It sends
+/// them in order and stops at the first that fails, without retrying.
 final class MakeWebRequests
     extends Program<ChangingRequests, List<WebResponse>> {
   const MakeWebRequests();
@@ -441,9 +424,9 @@ final class MakeWebRequests
     CarriesOutEachProgram by,
     ChangingRequests requests,
     Allow allowed,
-  ) => switch (_granted(requests.requests, allowed)) {
-    final granted? => by.makeWebRequests(granted),
-    null => Future.value(_notGranted),
+  ) => switch (allowed.grantedWeb) {
+    GrantedWebRequests(:final requests) => by.makeWebRequests(requests),
+    GrantedFetch() || null => Future.value(_notGranted),
   };
 
   @override
@@ -463,9 +446,9 @@ final class MakeWebRequests
 /// Nothing is drawn from the logbook, since nothing is sent but the
 /// address. The path is decided as written, so what the model chose for it
 /// reaches only the origin the rules grant with that sign-in; a rule can
-/// bound it further by prefix. Once allowed, the GET is bound to its one
-/// [Allow.grantedRedirects] rule, and the driver is given only that. Every
-/// byte kept goes into the logbook in the outcome.
+/// bound it further by prefix. Once allowed, the driver is given the GET
+/// the [Allow] itself holds, bound to its redirect rule ([GrantedFetch]).
+/// Every byte kept goes into the logbook in the outcome.
 final class FetchFromWeb extends Program<WebFetch, WebResponse> {
   const FetchFromWeb();
 
@@ -480,9 +463,9 @@ final class FetchFromWeb extends Program<WebFetch, WebResponse> {
     CarriesOutEachProgram by,
     WebFetch fetch,
     Allow allowed,
-  ) => switch (_granted([fetch.asRequest], allowed)) {
-    [final granted] => by.fetchFromWeb(granted),
-    _ => Future.value(_notGranted),
+  ) => switch (allowed.grantedWeb) {
+    GrantedFetch(:final request) => by.fetchFromWeb(request),
+    GrantedWebRequests() || null => Future.value(_notGranted),
   };
 
   @override
@@ -727,29 +710,102 @@ sealed class Decision {
   final List<EntryId> reliedOn;
 }
 
+/// What an allowed web action is granted: each exact request it sends,
+/// bound to the one redirect rule it may follow. Made only with the reach
+/// it grants, by [Allow.toMakeWebRequests] or [Allow.toFetch], so it can't
+/// be paired with any other requests.
+sealed class GrantedWeb {
+  const GrantedWeb();
+
+  /// Each request this lets out, in order.
+  List<GrantedRequest> get requests;
+}
+
+/// A [MakesWebRequests]' requests, each bound to its own redirect rule.
+final class GrantedWebRequests extends GrantedWeb {
+  GrantedWebRequests._(List<GrantedRequest> requests)
+    : requests = List.unmodifiable(requests);
+
+  @override
+  final List<GrantedRequest> requests;
+}
+
+/// A [FetchesFromWeb]' GET, bound to its redirect rule.
+final class GrantedFetch extends GrantedWeb {
+  const GrantedFetch._(this.request);
+
+  final GrantedRequest request;
+
+  @override
+  List<GrantedRequest> get requests => [request];
+}
+
+/// [reach]'s requests, each bound to the rule [ruleFor] gives it; null when
+/// [GrantedRequest.under] refuses one.
+GrantedWebRequests? _grantedWebRequests(
+  MakesWebRequests reach,
+  RedirectRule Function(ProposedRequest request) ruleFor,
+) {
+  final granted = <GrantedRequest>[];
+  for (final request in reach.requests) {
+    final bound = GrantedRequest.under(request, ruleFor(request));
+    if (bound == null) return null;
+    granted.add(bound);
+  }
+  return GrantedWebRequests._(granted);
+}
+
+/// [reach]'s GET bound to [rule]; null when [GrantedRequest.under] refuses.
+GrantedFetch? _grantedFetch(FetchesFromWeb reach, RedirectRule rule) =>
+    switch (GrantedRequest.under(reach.fetch.asRequest, rule)) {
+      final bound? => GrantedFetch._(bound),
+      null => null,
+    };
+
 /// A driver may carry the action out.
 ///
-/// [grantedRedirects] is the redirect rule each web request was granted,
-/// carried whole to the driver as its [GrantedRequest.redirects]: one per
-/// request of a [MakesWebRequests], in order, one for a [FetchesFromWeb],
-/// none for any other reach. A web action allowed with any other count, or
-/// with a rule [GrantedRequest.under] refuses for its request, is refused
-/// before a driver is reached, never sent unbounded.
+/// An allowed web action holds [grantedWeb]: its own exact requests, each
+/// bound to its redirect rule, which are what is sent. Every other allowed
+/// action holds none.
 final class Allow extends Decision {
-  Allow({
+  const Allow._web(
+    GrantedWeb this.grantedWeb, {
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
-    required List<RedirectRule> grantedRedirects,
-  }) : grantedRedirects = List.unmodifiable(grantedRedirects),
-       grantedReply = null,
+  }) : grantedReply = null,
        grantedCall = null;
 
-  /// An allowed action that makes no web request, so is granted no
-  /// redirect rule.
+  /// An allowed [MakesWebRequests], each of [reach]'s requests granted the
+  /// redirect rule [ruleFor] gives it; null when a rule can't be granted
+  /// to its request ([GrantedRequest.under] refuses it).
+  static Allow? toMakeWebRequests(
+    MakesWebRequests reach, {
+    required AllowedByRowOrPerson? by,
+    List<EntryId> reliedOn = const [],
+    required RedirectRule Function(ProposedRequest request) ruleFor,
+  }) => switch (_grantedWebRequests(reach, ruleFor)) {
+    final granted? => Allow._web(granted, by: by, reliedOn: reliedOn),
+    null => null,
+  };
+
+  /// An allowed [FetchesFromWeb], its GET granted [rule]; null when [rule]
+  /// can't be granted to it.
+  static Allow? toFetch(
+    FetchesFromWeb reach, {
+    required AllowedByRowOrPerson? by,
+    List<EntryId> reliedOn = const [],
+    required RedirectRule rule,
+  }) => switch (_grantedFetch(reach, rule)) {
+    final granted? => Allow._web(granted, by: by, reliedOn: reliedOn),
+    null => null,
+  };
+
+  /// An allowed action granted no web request. A web action allowed this
+  /// way sends nothing.
   const Allow.withNoWebRequests({
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
-  }) : grantedRedirects = const [],
+  }) : grantedWeb = null,
        grantedReply = null,
        grantedCall = null;
 
@@ -760,14 +816,14 @@ final class Allow extends Decision {
     required SignIn asSignIn,
     required AllowedByRow this.by,
     super.reliedOn,
-  }) : grantedRedirects = const [],
+  }) : grantedWeb = null,
        grantedReply = (to: to, asSignIn: asSignIn),
        grantedCall = null;
 
   /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
   /// allowed by is read from [call], so the two can't disagree.
   Allow.toCallTheModel(CallSettingsGranted call, {super.reliedOn})
-    : grantedRedirects = const [],
+    : grantedWeb = null,
       grantedReply = null,
       grantedCall = call,
       by = call.allowedBy;
@@ -791,7 +847,10 @@ final class Allow extends Decision {
   /// driver's root.
   final AllowedBy? by;
 
-  final List<RedirectRule> grantedRedirects;
+  /// The exact requests an allowed web action sends, each bound to its
+  /// redirect rule. Null for every other action, and for a web action
+  /// allowed without one, which sends nothing.
+  final GrantedWeb? grantedWeb;
 }
 
 /// What let an action through.
@@ -975,13 +1034,14 @@ final class AirlockDecisionOnAction<P> {
       'decision',
       'proposed',
     });
+    final reach = _reachFromJson(json.object('reach'), '$field.reach');
     return AirlockDecisionOnAction(
       TrajectoryId.parse(json.string('trajectory')) ??
           (throw FormatException('$field.trajectory: not a trajectory')),
       placeFromJson(json.raw('place')) ??
           (throw FormatException('$field.place: not a place')),
-      _reachFromJson(json.object('reach'), '$field.reach'),
-      _decisionFromJson(json.object('decision'), '$field.decision'),
+      reach,
+      _decisionFromJson(json.object('decision'), reach, '$field.decision'),
       proposed: _proposedFromJson(json, field),
     );
   });
