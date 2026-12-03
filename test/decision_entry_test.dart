@@ -429,6 +429,40 @@ void main() {
     }
   });
 
+  test('a withdrawn settings choice reads back as it was written, '
+      'strictly', () {
+    final withdrew = AirlockWithdrewCallSettingsChoice(
+      trajectoryId: idOf('started root'),
+      withdrawn: choiceDecision,
+      rules: rules,
+      settings: sonnet,
+    );
+    final json = throughText(withdrew.toJson());
+    final back = AirlockWithdrewCallSettingsChoice.fromJson(json);
+    expect(jsonEncode(back.toJson()), jsonEncode(withdrew.toJson()));
+    expect(back.withdrawn, choiceDecision);
+    String? whyNot(String key, Object? value) {
+      try {
+        AirlockWithdrewCallSettingsChoice.fromJson(
+          throughText({...json.asUncheckedMap(), key: value}),
+        );
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+
+    for (final (key, value, said) in [
+      ('withdrawn', 'not hex', 'withdrewChoice.withdrawn: not an entry id'),
+      ('rules', null, 'withdrewChoice.rules'),
+      ('trajectory', '', 'withdrewChoice.trajectory: not a trajectory'),
+      ('settings', {'model': 'claude-opus-5-5'}, 'withdrewChoice.settings'),
+      ('extra', 1, 'withdrewChoice: unexpected'),
+    ]) {
+      expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
+    }
+  });
+
   test('a malformed refused settings choice is refused, naming the part', () {
     final json = throughText(
       AirlockRefusedCallSettingsChoice(

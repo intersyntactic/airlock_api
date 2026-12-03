@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.29.1
+
+- `AirlockWithdrewCallSettingsChoice`, kind
+  `airlock-withdrew-call-settings-choice`: the airlock's record that an
+  allowed choice no longer covers its trajectory, naming the choice
+  withdrawn, the rules version and the starting model calls fall back to.
+  Written once, at the first model call that finds it withdrawn.
+- A step may be an airlock ruling on a settings choice with no model call,
+  only the reply that tells the person. `PlaceInTrajectory` already allowed
+  a reply place at such a step; the docs now say so.
+
 ## 0.29.0
 
 Breaking only in what it resolves with; no type or wire format changed.
