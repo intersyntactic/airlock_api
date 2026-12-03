@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.30.0
+
+Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
+
+- A `MakeWebRequests` proposal's requests carry no headers: a body is a
+  `RequestBody`, text with its `ContentType`. The airlock's own header
+  check is gone, since the vocabulary can't build or read a header.
+  A request naming a redirect rule, headers, or any key it doesn't carry
+  is rejected when the proposal is read.
+- `Allow.grantedPathPrefixes` is now `Allow.grantedRedirects`, one
+  `RedirectRule` per request (`FollowsNoRedirect`, `RedirectsStayUnder` an
+  `AddressPrefix`, or `RedirectsTo` one https origin), carried whole to the
+  driver's `GrantedRequest`. The decision entry writes it as
+  `grantedRedirects`, each in the vocabulary's own form.
+- `Allow.withNoPaths` is now `Allow.withNoWebRequests`.
+- A decision recorded by 0.29 or earlier with `grantedPathPrefixes`, or a
+  proposal whose requests carry `headers`, no longer reads back.
+- `WebResponse` is the vocabulary's sealed type, so a fetch's or a
+  request's output reads back as `SuccessfulResponse`,
+  `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
+
 ## 0.29.1
 
 - `AirlockWithdrewCallSettingsChoice`, kind

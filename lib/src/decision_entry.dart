@@ -42,7 +42,7 @@ Object? _decisionToJson(Decision decision) => {
   ...switch (decision) {
     Allow(
       :final by,
-      :final grantedPathPrefixes,
+      :final grantedRedirects,
       :final grantedReply,
       :final grantedCall,
     ) =>
@@ -55,8 +55,10 @@ Object? _decisionToJson(Decision decision) => {
           'grantedCall': _callSettingsToJson(grantedCall)
         else if (by != null)
           'by': _allowedByToJson(by),
-        if (grantedPathPrefixes.isNotEmpty)
-          'grantedPathPrefixes': [for (final p in grantedPathPrefixes) p.value],
+        if (grantedRedirects.isNotEmpty)
+          'grantedRedirects': [
+            for (final r in grantedRedirects) encodeRedirectRule(r),
+          ],
         if (grantedReply case (:final to, :final asSignIn))
           'grantedReply': {
             'to': encodeReplyEndpoint(to),

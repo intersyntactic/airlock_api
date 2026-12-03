@@ -23,13 +23,12 @@ final reaches = <Reach>[
   Writes(FileText(RelativePath('a.dart'), 'void main() {}')),
   Starts(ProgramName.parse('dart')!, Args(['format', 'a.dart'])),
   MakesWebRequests([
-    ProposedRequest(
+    ProposedRequest.change(
       teams,
-      method: Method.post,
+      method: ChangingMethod.post,
       path: WebPath.parse('/v3/conversations/c/activities')!,
       signIn: hart,
-      headers: const {'content-type': 'application/json'},
-      body: teamsMessageOf('done'),
+      body: RequestBody(teamsMessageOf('done'), ContentType.json),
     ),
   ]),
   CallsTheModel(
@@ -116,12 +115,23 @@ void main() {
       'bytes', () {
     for (final reach in reaches) {
       for (final decision in [
-        Allow.withNoPaths(by: byRow),
-        const Allow.withNoPaths(by: null),
-        const Allow.withNoPaths(by: AllowedByPerson()),
+        Allow.withNoWebRequests(by: byRow),
+        const Allow.withNoWebRequests(by: null),
+        const Allow.withNoWebRequests(by: AllowedByPerson()),
         Allow(
           by: byRow,
-          grantedPathPrefixes: [PathPrefix.parse('/v3/conversations/')!],
+          grantedRedirects: [
+            RedirectsStayUnder(
+              AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
+            ),
+          ],
+        ),
+        Allow(
+          by: byRow,
+          grantedRedirects: [
+            const FollowsNoRedirect(),
+            RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
+          ],
         ),
         Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
         const Deny(RefusedByPerson('stopped')),
@@ -159,11 +169,11 @@ void main() {
         expect(back.decision.runtimeType, decision.runtimeType, reason: why);
         expect(byOf(back.decision), byOf(decision), reason: why);
         expect(back.decision.reliedOn, decision.reliedOn, reason: why);
-        if (decision case Allow(:final grantedPathPrefixes)) {
+        if (decision case Allow(:final grantedRedirects)) {
           expect(
             (back.decision as Allow)
-                .grantedPathPrefixes, // cast-ok: same type checked above
-            grantedPathPrefixes,
+                .grantedRedirects, // cast-ok: same type checked above
+            grantedRedirects,
             reason: why,
           );
           expect(
@@ -200,7 +210,7 @@ void main() {
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
     Object? reachOf(Reach r) =>
-        throughText(written(decided(r, Allow.withNoPaths(by: byRow))))
+        throughText(written(decided(r, Allow.withNoWebRequests(by: byRow))))
             .asUncheckedMap()['reach'];
     expect(reachOf(reaches[0]), {'program': 'read', 'input': 'a.dart'});
     expect(reachOf(reaches[5]), {
@@ -208,12 +218,12 @@ void main() {
       'input': 'report.docx',
     });
     expect(
-      readBack(written(decided(reaches[5], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[5], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<Reads>().having((r) => r.as, 'as', ReadsAs.bytes),
     );
     expect(
-      readBack(written(decided(reaches[6], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[6], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<FetchesFromWeb>()
           .having((r) => r.path.value, 'path', '/v1.0/drives/d/items/i/content')
@@ -228,19 +238,25 @@ void main() {
       ),
     );
     final back = readBack(
-      written(decided(reaches[3], Allow.withNoPaths(by: byRow))),
+      written(decided(reaches[3], Allow.withNoWebRequests(by: byRow))),
     );
     expect(
       back.reach,
       isA<MakesWebRequests>()
-          .having((r) => r.requests.single.body, 'body', teamsMessageOf('done'))
+          .having(
+            (r) => r.requests.single.body?.text,
+            'body',
+            teamsMessageOf('done'),
+          )
           .having((r) => r.requests.single.signIn, 'signIn', hart)
-          .having((r) => r.requests.single.headers, 'headers', {
-            'content-type': 'application/json',
-          }),
+          .having(
+            (r) => r.requests.single.body?.contentType,
+            'contentType',
+            ContentType.json,
+          ),
     );
     expect(
-      readBack(written(decided(reaches[4], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[4], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<CallsTheModel>().having(
         (r) => r.call.request,
@@ -253,8 +269,9 @@ void main() {
   test('an allow granting no path writes no prefixes, so it keeps the bytes '
       'it had before prefixes existed', () {
     expect(
-      throughText(written(decided(reaches[0], Allow.withNoPaths(by: byRow))))
-          .asUncheckedMap()['decision'],
+      throughText(
+        written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+      ).asUncheckedMap()['decision'],
       {
         'allow': true,
         'by': {
@@ -266,7 +283,7 @@ void main() {
 
   test('an allow no rule governs writes no by, and reads back as null', () {
     final json = throughText(
-      written(decided(reaches[0], const Allow.withNoPaths(by: null))),
+      written(decided(reaches[0], const Allow.withNoWebRequests(by: null))),
     ).asUncheckedMap();
     expect(json['decision'], {'allow': true});
     expect(byOf(readBack(json).decision), isNull);
@@ -519,7 +536,7 @@ void main() {
 
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
-      written(decided(reaches[0], Allow.withNoPaths(by: byRow))),
+      written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
     ).asUncheckedMap();
     String? whyNot(String key, Object? value) {
       try {
@@ -683,7 +700,9 @@ void main() {
         'decision',
         {
           'allow': true,
-          'grantedPathPrefixes': ['/v3/'],
+          'grantedRedirects': [
+            {'rule': 'none'},
+          ],
           'grantedReply': {
             'to': {
               'case': 'in-slack-conversation',
@@ -693,7 +712,7 @@ void main() {
             'asSignIn': 'hart-bot',
           },
         },
-        'decided.decision: grants both path prefixes and a reply',
+        'decided.decision: grants both redirect rules and a reply',
       ),
       (
         'decision',
@@ -714,9 +733,20 @@ void main() {
         {
           'allow': true,
           'by': 'person',
-          'grantedPathPrefixes': ['/v3'],
+          'grantedRedirects': [
+            {'rule': 'to', 'to': 'http://downloads.example'},
+          ],
         },
-        'decided.decision.grantedPathPrefixes[0]: not a path prefix',
+        'decided.decision.grantedRedirects[0].to',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': 'person',
+          'grantedPathPrefixes': ['/v3/'],
+        },
+        'decided.decision: unexpected (grantedPathPrefixes)',
       ),
     ]) {
       expect(whyNot(key, value), startsWith(said), reason: '$key: $value');

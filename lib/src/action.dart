@@ -225,8 +225,8 @@ abstract interface class CarriesOutEachProgram {
 
   Future<Outcome<ExecResult>>? runExecutable(ProgramName program, Args args);
 
-  /// Exactly [requests], in order, each bounded by the path prefix the
-  /// airlock granted it.
+  /// Exactly [requests], in order, each following only the redirects its
+  /// [Allow.grantedRedirects] rule lets it.
   Future<Outcome<List<WebResponse>>>? makeWebRequests(
     List<ProposedRequest> requests,
   );
@@ -665,26 +665,27 @@ sealed class Decision {
 
 /// A driver may carry the action out.
 ///
-/// [grantedPathPrefixes] is the prefix each web request was granted under,
-/// which bounds where it and its redirects may go on its origin: one per
+/// [grantedRedirects] is the redirect rule each web request was granted,
+/// carried whole to the driver as its [GrantedRequest.redirects]: one per
 /// request of a [MakesWebRequests], in order, one for a [FetchesFromWeb],
-/// none for any other reach. A web action allowed with any other count is
-/// refused before a driver is reached, never sent unbounded. `/` grants the
-/// whole site.
+/// none for any other reach. A web action allowed with any other count, or
+/// with a rule [GrantedRequest.under] refuses for its request, is refused
+/// before a driver is reached, never sent unbounded.
 final class Allow extends Decision {
   Allow({
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
-    required List<PathPrefix> grantedPathPrefixes,
-  }) : grantedPathPrefixes = List.unmodifiable(grantedPathPrefixes),
+    required List<RedirectRule> grantedRedirects,
+  }) : grantedRedirects = List.unmodifiable(grantedRedirects),
        grantedReply = null,
        grantedCall = null;
 
-  /// An allowed action that makes no web request, so is granted no path.
-  const Allow.withNoPaths({
+  /// An allowed action that makes no web request, so is granted no
+  /// redirect rule.
+  const Allow.withNoWebRequests({
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
-  }) : grantedPathPrefixes = const [],
+  }) : grantedRedirects = const [],
        grantedReply = null,
        grantedCall = null;
 
@@ -695,14 +696,14 @@ final class Allow extends Decision {
     required SignIn asSignIn,
     required AllowedByRow this.by,
     super.reliedOn,
-  }) : grantedPathPrefixes = const [],
+  }) : grantedRedirects = const [],
        grantedReply = (to: to, asSignIn: asSignIn),
        grantedCall = null;
 
   /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
   /// allowed by is read from [call], so the two can't disagree.
   Allow.toCallTheModel(CallSettingsGranted call, {super.reliedOn})
-    : grantedPathPrefixes = const [],
+    : grantedRedirects = const [],
       grantedReply = null,
       grantedCall = call,
       by = call.allowedBy;
@@ -726,7 +727,7 @@ final class Allow extends Decision {
   /// driver's root.
   final AllowedBy? by;
 
-  final List<PathPrefix> grantedPathPrefixes;
+  final List<RedirectRule> grantedRedirects;
 }
 
 /// What let an action through.

@@ -72,11 +72,13 @@ while (result is Action<ExecResult>) {
   `BodyToKeep`). A proposal carrying a body or headers is rejected, not
   stripped.
 - `MakeWebRequests` (proposed as `make-web-requests`) takes the exact
-  `ProposedRequest`s a tool built. A GET, a header other than
-  `content-type`, an empty list, and a granted prefix named by the tool are
-  all rejected when the proposal is read.
-- An `Allow` for either names the path prefix each request was granted
-  under, one per request. `/` grants the whole site.
+  `ProposedRequest`s a tool built: no headers, and a body only with its
+  content type. A GET, an empty list, and any key the request doesn't
+  carry, a redirect rule named by the tool included, are all rejected when
+  the proposal is read.
+- An `Allow` for either names the redirect rule each request was granted
+  (is_web_request_vocabulary's `RedirectRule`: follow none, stay under an
+  address prefix, or one hop to another https site), one per request.
 
 ## A reply
 
