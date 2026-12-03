@@ -36,11 +36,11 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<List<WebResponse>>> makeWebRequests(
-    List<ProposedRequest> requests,
+    List<GrantedRequest> requests,
   ) async => const NothingRan('makeWebRequests');
 
   @override
-  Future<Outcome<WebResponse>> fetchFromWeb(WebFetch fetch) async =>
+  Future<Outcome<WebResponse>> fetchFromWeb(GrantedRequest fetch) async =>
       const NothingRan('fetchFromWeb');
 
   @override
@@ -53,6 +53,9 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
     ReplyContent content,
   ) async => const NothingRan('replyToOwnConversation');
 }
+
+/// An allowed web action of one request, following no redirect.
+final _oneRule = Allow(by: null, grantedRedirects: [const FollowsNoRedirect()]);
 
 /// One input for every program, and the method that carries it out.
 final _each =
@@ -72,11 +75,17 @@ final _each =
         const Args(['status']),
         'runExecutable git',
       ),
-      _one(Program.makeWebRequests, [teamsPost('hi')], 'makeWebRequests'),
+      _one(
+        Program.makeWebRequests,
+        ChangingRequests.of([teamsPost('hi')])!,
+        'makeWebRequests',
+        allowed: _oneRule,
+      ),
       _one(
         Program.fetch,
         WebFetch(teams, keep: BodyToKeep.text, signIn: hart),
         'fetchFromWeb',
+        allowed: _oneRule,
       ),
       _one(
         Program.askTheModel,
@@ -97,9 +106,14 @@ final _each =
   String Function(PlaceInTrajectory at) proposal,
   Reach Function() reach,
 })
-_one<I, O>(Program<I, O> program, I input, String method) => (
+_one<I, O>(
+  Program<I, O> program,
+  I input,
+  String method, {
+  Allow allowed = const Allow.withNoWebRequests(by: null),
+}) => (
   method: method,
-  carry: (by) => program.carriedOutBy(by, input),
+  carry: (by) => program.carriedOutBy(by, input, allowed),
   proposal: (at) => program.proposal(input, at: at),
   reach: () => program.reachOf(input),
 );
@@ -335,9 +349,10 @@ void main() {
   test('a proposal to make web requests read back says exactly what it would '
       'send', () {
     final proposal = ActionProposedByAgentLoop.read(
-      Program.makeWebRequests.proposal([
-        teamsPost('open'),
-      ], at: ProposedForTheReply.at(0, 1)),
+      Program.makeWebRequests.proposal(
+        ChangingRequests.of([teamsPost('open')])!,
+        at: ProposedForTheReply.at(0, 1),
+      ),
     );
     expect(
       proposal,

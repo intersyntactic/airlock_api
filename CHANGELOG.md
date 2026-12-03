@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.30.0
+## 0.31.0
 
 Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
 
@@ -11,15 +11,32 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   is rejected when the proposal is read.
 - `Allow.grantedPathPrefixes` is now `Allow.grantedRedirects`, one
   `RedirectRule` per request (`FollowsNoRedirect`, `RedirectsStayUnder` an
-  `AddressPrefix`, or `RedirectsTo` one https origin), carried whole to the
-  driver's `GrantedRequest`. The decision entry writes it as
-  `grantedRedirects`, each in the vocabulary's own form.
+  `AddressPrefix`, or `RedirectsTo` one https origin). The decision entry
+  writes it as `grantedRedirects`, each in the vocabulary's own form.
 - `Allow.withNoPaths` is now `Allow.withNoWebRequests`.
-- A decision recorded by 0.29 or earlier with `grantedPathPrefixes`, or a
-  proposal whose requests carry `headers`, no longer reads back.
+- `Program.carriedOutBy` takes the `Allow` too. The web programs bind each
+  request to its own rule with `GrantedRequest.under`, and
+  `CarriesOutEachProgram.makeWebRequests` / `fetchFromWeb` take only
+  `GrantedRequest`s, a fetch as its GET. An `Allow` that doesn't hold one
+  rule each request can take sends nothing: the outcome is `NothingRan`.
+- `MakeWebRequests`' input and the `MakesWebRequests` reach hold
+  `ChangingRequests`: never empty and never a GET, made by
+  `ChangingRequests.of`, which returns null otherwise.
+- `WritesReplyRequests.draw` still returns `ProposedRequest`s, so a reply
+  writer builds them the 0.2 way: `ProposedRequest.change` with a
+  `RequestBody`, and no headers.
 - `WebResponse` is the vocabulary's sealed type, so a fetch's or a
   request's output reads back as `SuccessfulResponse`,
   `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
+
+What recorded by 0.29 or earlier no longer reads back:
+- a decision with `grantedPathPrefixes`;
+- a `make-web-requests` proposal (its requests carry `headers` and a bare
+  body);
+- the outcome of any `fetch` or `make-web-requests`: a 0.1 web response
+  has no `outcome` field.
+
+A `fetch` proposal still reads, to the same bytes.
 
 ## 0.29.1
 

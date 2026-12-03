@@ -1,20 +1,17 @@
 part of 'action.dart';
 
-Object? _requestsToJson(List<ProposedRequest> requests) => [
-  for (final r in requests) encodeProposedRequest(r),
+Object? _requestsToJson(ChangingRequests requests) => [
+  for (final r in requests.requests) encodeProposedRequest(r),
 ];
 
 /// [input] as the requests to send, each read by is_web_request_vocabulary's own codec,
 /// which refuses headers and a granted redirect rule, since only a grant
 /// gives one; then refused when it is a GET, which is a [FetchFromWeb], and
 /// refused when there are none. Throws a [FormatException] naming the part.
-List<ProposedRequest> _requestsFromJson(
-  Object? input, [
-  String field = 'requests',
-]) {
+ChangingRequests _requestsFromJson(Object? input, [String field = 'requests']) {
   if (input is! List<Object?>) throw FormatException('$field: not a list');
   if (input.isEmpty) throw FormatException('$field: no requests');
-  return [
+  return ChangingRequests._([
     for (final (i, json) in input.indexed)
       switch (decodeProposedRequest(json, '$field[$i]')) {
         ProposedRequest(method: Method.get) => throw FormatException(
@@ -22,7 +19,7 @@ List<ProposedRequest> _requestsFromJson(
         ),
         final request => request,
       },
-  ];
+  ]);
 }
 
 Object? _webResponsesToJson(List<WebResponse> responses) => [

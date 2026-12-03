@@ -17,7 +17,10 @@ Object? _reachToJson(Reach reach) {
     Reads(:final path, as: ReadsAs.bytes) => as(Program.readBytes, path),
     Writes(:final file) => as(Program.write, file),
     Starts(:final program, :final args) => as(Executable(program), args),
-    MakesWebRequests(:final requests) => as(Program.makeWebRequests, requests),
+    MakesWebRequests(:final changingRequests) => as(
+      Program.makeWebRequests,
+      changingRequests,
+    ),
     FetchesFromWeb(:final fetch) => as(Program.fetch, fetch),
     CallsTheModel(:final call) => as(Program.askTheModel, call),
     RepliesToOwnConversation(:final content) => as(

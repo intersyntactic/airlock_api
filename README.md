@@ -72,13 +72,16 @@ while (result is Action<ExecResult>) {
   `BodyToKeep`). A proposal carrying a body or headers is rejected, not
   stripped.
 - `MakeWebRequests` (proposed as `make-web-requests`) takes the exact
-  `ProposedRequest`s a tool built: no headers, and a body only with its
-  content type. A GET, an empty list, and any key the request doesn't
-  carry, a redirect rule named by the tool included, are all rejected when
-  the proposal is read.
+  requests a tool built, as `ChangingRequests`: at least one, none a GET,
+  no headers, and a body only with its content type. Any key a request
+  doesn't carry, a redirect rule named by the tool included, is rejected
+  when the proposal is read.
 - An `Allow` for either names the redirect rule each request was granted
   (is_web_request_vocabulary's `RedirectRule`: follow none, stay under an
   address prefix, or one hop to another https site), one per request.
+- Carrying either out binds each request to its rule, and the airlock's
+  driver methods take only those `GrantedRequest`s. An `Allow` without one
+  rule each request can take sends nothing.
 
 ## A reply
 

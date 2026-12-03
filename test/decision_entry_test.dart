@@ -22,15 +22,17 @@ final reaches = <Reach>[
   Reads(RelativePath('a.dart')),
   Writes(FileText(RelativePath('a.dart'), 'void main() {}')),
   Starts(ProgramName.parse('dart')!, Args(['format', 'a.dart'])),
-  MakesWebRequests([
-    ProposedRequest.change(
-      teams,
-      method: ChangingMethod.post,
-      path: WebPath.parse('/v3/conversations/c/activities')!,
-      signIn: hart,
-      body: RequestBody(teamsMessageOf('done'), ContentType.json),
-    ),
-  ]),
+  MakesWebRequests(
+    ChangingRequests.of([
+      ProposedRequest.change(
+        teams,
+        method: ChangingMethod.post,
+        path: WebPath.parse('/v3/conversations/c/activities')!,
+        signIn: hart,
+        body: RequestBody(teamsMessageOf('done'), ContentType.json),
+      ),
+    ])!,
+  ),
   CallsTheModel(
     ModelCallNamingRequestEntry(request: fixtureEntryId('a model request')),
   ),

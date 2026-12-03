@@ -180,9 +180,15 @@ sealed class Program<I, O> {
   /// what the airlock decides and the logbook keeps.
   Reach reachOf(I input);
 
-  /// [input] carried out by [by]'s method for this program; null when [by]
-  /// cannot run it.
-  Future<Outcome<O>>? carriedOutBy(CarriesOutEachProgram by, I input);
+  /// [input], as [allowed] grants it, carried out by [by]'s method for this
+  /// program; null when [by] cannot run it. A web program hands [by] each
+  /// request bound to its own redirect rule, and sends nothing when
+  /// [allowed] doesn't hold one rule for each request.
+  Future<Outcome<O>>? carriedOutBy(
+    CarriesOutEachProgram by,
+    I input,
+    Allow allowed,
+  );
 
   /// The body of an [ActionProposedByAgentLoop.kind] logbook entry
   /// proposing this program on [input] at [place].
@@ -226,12 +232,13 @@ abstract interface class CarriesOutEachProgram {
   Future<Outcome<ExecResult>>? runExecutable(ProgramName program, Args args);
 
   /// Exactly [requests], in order, each following only the redirects its
-  /// [Allow.grantedRedirects] rule lets it.
+  /// own rule lets it.
   Future<Outcome<List<WebResponse>>>? makeWebRequests(
-    List<ProposedRequest> requests,
+    List<GrantedRequest> requests,
   );
 
-  Future<Outcome<WebResponse>>? fetchFromWeb(WebFetch fetch);
+  /// The GET [fetch], following only the redirects its own rule lets it.
+  Future<Outcome<WebResponse>>? fetchFromWeb(GrantedRequest fetch);
 
   /// [call] sent as the sign-in, model and effort the airlock granted, in
   /// [Allow.grantedCall]: the call names none of them.
@@ -258,6 +265,7 @@ final class ReadFile extends Program<RelativePath, ReadResult> {
   Future<Outcome<ReadResult>>? carriedOutBy(
     CarriesOutEachProgram by,
     RelativePath path,
+    Allow allowed,
   ) => by.readFile(path);
 
   @override
@@ -286,6 +294,7 @@ final class ReadFileBytes extends Program<RelativePath, BytesReadResult> {
   Future<Outcome<BytesReadResult>>? carriedOutBy(
     CarriesOutEachProgram by,
     RelativePath path,
+    Allow allowed,
   ) => by.readFileBytes(path);
 
   @override
@@ -312,6 +321,7 @@ final class WriteFile extends Program<FileText, Wrote> {
   Future<Outcome<Wrote>>? carriedOutBy(
     CarriesOutEachProgram by,
     FileText file,
+    Allow allowed,
   ) => by.writeFile(file);
 
   @override
@@ -347,6 +357,7 @@ final class Executable extends Program<Args, ExecResult> {
   Future<Outcome<ExecResult>>? carriedOutBy(
     CarriesOutEachProgram by,
     Args args,
+    Allow allowed,
   ) => by.runExecutable(program, args);
 
   @override
@@ -368,34 +379,75 @@ final class Executable extends Program<Args, ExecResult> {
   int get hashCode => program.hashCode;
 }
 
-/// Makes [ProposedRequest]s to the web, exactly these, in order, each to its origin
-/// as its sign-in: what the tool that proposed them built.
+/// The requests a [MakeWebRequests] sends: at least one, and none a GET,
+/// since a GET is a [FetchFromWeb].
+final class ChangingRequests {
+  ChangingRequests._(List<ProposedRequest> requests)
+    : requests = List.unmodifiable(requests);
+
+  /// [requests], or null when there are none or one of them is a GET.
+  static ChangingRequests? of(List<ProposedRequest> requests) =>
+      requests.isEmpty || requests.any((r) => r.method.changing == null)
+      ? null
+      : ChangingRequests._(requests);
+
+  final List<ProposedRequest> requests;
+}
+
+/// [requests] each bound to its redirect rule in [allowed], in order; null
+/// when the counts differ or [GrantedRequest.under] refuses a rule for its
+/// request.
+List<GrantedRequest>? _granted(List<ProposedRequest> requests, Allow allowed) {
+  final rules = allowed.grantedRedirects;
+  if (rules.length != requests.length) return null;
+  final granted = <GrantedRequest>[];
+  for (final (i, request) in requests.indexed) {
+    final bound = GrantedRequest.under(request, rules[i]);
+    if (bound == null) return null;
+    granted.add(bound);
+  }
+  return granted;
+}
+
+/// What a web program's carrying out comes to when its [Allow] doesn't
+/// grant a rule for each request: nothing is sent.
+const _notGranted = NothingRan(
+  'the grant does not hold a redirect rule for each request',
+);
+
+/// Makes [ProposedRequest]s to the web, exactly these, in order, each to
+/// its origin as its sign-in: what the tool that proposed them built.
 ///
 /// The airlock knows no chat and no module. It decides the exact requests,
-/// granting each one's origin, sign-in and path together, so the decision
-/// is about exactly what will be sent and can refuse any of it before a
-/// byte leaves. It checks where a body goes, never what it says. A GET is a
-/// [FetchFromWeb], and a header other than `content-type` is refused, so
-/// nothing rides out in a header. Once allowed, the web driver sends them
-/// in order and stops at the first that fails, without retrying.
+/// so the decision is about exactly what will be sent and can refuse any
+/// of it before a byte leaves. It checks where a body goes, never what it
+/// says. A request carries no headers, only a body with its content type.
+/// Once allowed, each request is bound to the redirect rule its
+/// [Allow.grantedRedirects] holds, and the web driver is given only those
+/// bound requests. It sends them in order and stops at the first that
+/// fails, without retrying.
 final class MakeWebRequests
-    extends Program<List<ProposedRequest>, List<WebResponse>> {
+    extends Program<ChangingRequests, List<WebResponse>> {
   const MakeWebRequests();
 
   @override
   String get name => 'make-web-requests';
 
   @override
-  Reach reachOf(List<ProposedRequest> requests) => MakesWebRequests(requests);
+  Reach reachOf(ChangingRequests requests) => MakesWebRequests(requests);
 
   @override
   Future<Outcome<List<WebResponse>>>? carriedOutBy(
     CarriesOutEachProgram by,
-    List<ProposedRequest> requests,
-  ) => by.makeWebRequests(requests);
+    ChangingRequests requests,
+    Allow allowed,
+  ) => switch (_granted(requests.requests, allowed)) {
+    final granted? => by.makeWebRequests(granted),
+    null => Future.value(_notGranted),
+  };
 
   @override
-  _Wire<List<ProposedRequest>, List<WebResponse>> get _wire => const _Wire(
+  _Wire<ChangingRequests, List<WebResponse>> get _wire => const _Wire(
     {'program': 'make-web-requests'},
     inputToJson: _requestsToJson,
     inputFromJson: _requestsFromJson,
@@ -411,8 +463,9 @@ final class MakeWebRequests
 /// Nothing is drawn from the logbook, since nothing is sent but the
 /// address. The path is decided as written, so what the model chose for it
 /// reaches only the origin the rules grant with that sign-in; a rule can
-/// bound it further by prefix. Every byte kept goes into the logbook in the
-/// outcome.
+/// bound it further by prefix. Once allowed, the GET is bound to its one
+/// [Allow.grantedRedirects] rule, and the driver is given only that. Every
+/// byte kept goes into the logbook in the outcome.
 final class FetchFromWeb extends Program<WebFetch, WebResponse> {
   const FetchFromWeb();
 
@@ -426,7 +479,11 @@ final class FetchFromWeb extends Program<WebFetch, WebResponse> {
   Future<Outcome<WebResponse>>? carriedOutBy(
     CarriesOutEachProgram by,
     WebFetch fetch,
-  ) => by.fetchFromWeb(fetch);
+    Allow allowed,
+  ) => switch (_granted([fetch.asRequest], allowed)) {
+    [final granted] => by.fetchFromWeb(granted),
+    _ => Future.value(_notGranted),
+  };
 
   @override
   _Wire<WebFetch, WebResponse> get _wire => const _Wire(
@@ -461,6 +518,7 @@ final class ReplyToOwnConversation
   Future<Outcome<List<PostedMessage>>>? carriedOutBy(
     CarriesOutEachProgram by,
     ReplyContent content,
+    Allow allowed,
   ) => by.replyToOwnConversation(content);
 
   @override
@@ -489,6 +547,10 @@ final class WebFetch {
   /// Who it goes as; null goes under no sign-in.
   final SignIn? signIn;
   final BodyToKeep keep;
+
+  /// The GET this fetch sends.
+  ProposedRequest get asRequest =>
+      ProposedRequest.get(origin, path: path, signIn: signIn, keep: keep);
 }
 
 /// Asks the model, through the model driver, with the system prompt and
@@ -521,6 +583,7 @@ final class AskTheModel
   Future<Outcome<ModelReply>>? carriedOutBy(
     CarriesOutEachProgram by,
     ModelCallNamingRequestEntry call,
+    Allow allowed,
   ) => by.askTheModel(call);
 
   @override
@@ -602,15 +665,16 @@ final class Starts extends Reach {
 /// origin as its sign-in.
 ///
 /// Holds every exact request, bodies among them, so the decision is about
-/// what will be sent: the airlock grants each request's origin, sign-in and
-/// path together, never the origin alone, and all of them or none. Never
-/// empty, never a GET, and no header but `content-type`, as read from a
-/// proposal.
+/// what will be sent: the airlock decides each request's origin, sign-in
+/// and path together, never the origin alone, and grants each one a
+/// redirect rule, all of them or none. Never empty and never a GET, since
+/// it holds [ChangingRequests].
 final class MakesWebRequests extends Reach {
-  MakesWebRequests(List<ProposedRequest> requests)
-    : requests = List.unmodifiable(requests);
+  MakesWebRequests(this.changingRequests);
 
-  final List<ProposedRequest> requests;
+  final ChangingRequests changingRequests;
+
+  List<ProposedRequest> get requests => changingRequests.requests;
 }
 
 /// Reaches the world with an address alone: a GET goes to [origin], as
