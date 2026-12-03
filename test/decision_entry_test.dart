@@ -33,9 +33,7 @@ final reaches = <Reach>[
     ),
   ]),
   CallsTheModel(
-    ModelCallNamingRequestEntry(
-      request: fixtureEntryId('a model request'),
-    ),
+    ModelCallNamingRequestEntry(request: fixtureEntryId('a model request')),
   ),
   Reads(RelativePath('report.docx'), as: ReadsAs.bytes),
   FetchesFromWeb(
