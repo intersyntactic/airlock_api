@@ -39,14 +39,21 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   request's output reads back as `SuccessfulResponse`,
   `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
 
-What any earlier version recorded that no longer reads back:
-- a decision with `grantedPathPrefixes`;
-- a `make-web-requests` proposal (its requests carry `headers` and a bare
-  body);
-- the outcome of any `fetch` or `make-web-requests`: a 0.1 web response
-  has no `outcome` field.
+What any earlier version recorded that this one doesn't read: a decision
+with `grantedPathPrefixes`; a `make-web-requests` proposal (its requests
+carry `headers` and a bare body); and the outcome of any `fetch` or
+`make-web-requests` (a 0.1 web response has no `outcome` field). A logbook
+is read by the versions that wrote it, so a running logbook doesn't cross
+this release. A `fetch` proposal is still written to the same bytes.
 
-A `fetch` proposal still reads, to the same bytes.
+## 0.30.0
+
+Breaking only for code that names `LoopUser` or `Suit`; no wire format
+changed.
+
+- `LoopUser` and `Suit` are gone from this package. They live, unchanged,
+  in is_pool_user_vocabulary ^0.1.0: a program that names them depends on
+  it directly.
 
 ## 0.29.1
 
