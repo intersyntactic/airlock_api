@@ -11,15 +11,16 @@ Object? _requestsToJson(ChangingRequests requests) => [
 ChangingRequests _requestsFromJson(Object? input, [String field = 'requests']) {
   if (input is! List<Object?>) throw FormatException('$field: not a list');
   if (input.isEmpty) throw FormatException('$field: no requests');
-  return ChangingRequests._([
+  final requests = [
     for (final (i, json) in input.indexed)
       switch (decodeProposedRequest(json, '$field[$i]')) {
-        ProposedRequest(method: Method.get) => throw FormatException(
-          '$field[$i].method: a GET is a fetch',
-        ),
+        ProposedRequest(:final method) when method.changing == null =>
+          throw FormatException('$field[$i].method: a GET is a fetch'),
         final request => request,
       },
-  ]);
+  ];
+  return ChangingRequests.of(requests) ??
+      (throw FormatException('$field: not requests that change anything'));
 }
 
 Object? _webResponsesToJson(List<WebResponse> responses) => [

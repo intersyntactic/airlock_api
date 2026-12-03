@@ -60,8 +60,9 @@ while (result is Action<ExecResult>) {
   `MakesWebRequests(requests)`, `CallsTheModel(call)` or
   `RepliesToOwnConversation(content)`.
 - `CarriesOutEachProgram`: one method per program, each given that
-  program's own input type, returning null when the machine cannot run it.
-  `program.carriedOutBy(by, input)` calls the program's own method, so
+  program's own input type (a web program's requests bound to their
+  redirect rules), returning null when the machine cannot run it.
+  `program.carriedOutBy(by, input, allowed)` calls the program's own method, so
   whoever carries programs out (the airlock, over its drivers) never casts,
   and a new program is a new method there that the compiler asks for.
 

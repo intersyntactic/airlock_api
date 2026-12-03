@@ -120,6 +120,8 @@ void main() {
     Program.fetch.carriedOutBy(bound, fetch, _granting([_stayUnder('/v3/')]));
     expect(bound.handed.single.proposed.method, Method.get);
     expect(bound.handed.single.proposed.path, conversation);
+    expect(bound.handed.single.proposed.signIn, hart);
+    expect(bound.handed.single.proposed.origin, teams);
     expect(bound.handed.single.proposed.keep, BodyToKeep.text);
     expect(bound.handed.single.redirects, _stayUnder('/v3/'));
 

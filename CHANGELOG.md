@@ -29,7 +29,7 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   request's output reads back as `SuccessfulResponse`,
   `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
 
-What recorded by 0.29 or earlier no longer reads back:
+What any earlier version recorded that no longer reads back:
 - a decision with `grantedPathPrefixes`;
 - a `make-web-requests` proposal (its requests carry `headers` and a bare
   body);
