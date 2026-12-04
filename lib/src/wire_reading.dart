@@ -1,40 +1,26 @@
 part of 'action.dart';
 
-Object? _requestsToJson(List<ProposedRequest> requests) => [
-  for (final r in requests) encodeProposedRequest(r),
+Object? _requestsToJson(ChangingRequests requests) => [
+  for (final r in requests.requests) encodeProposedRequest(r),
 ];
 
-/// The only header a request sent from a proposal may carry; a sign-in's
-/// credential is added by the driver, never written here.
-const _headersSent = {'content-type'};
-
 /// [input] as the requests to send, each read by is_web_request_vocabulary's own codec,
-/// which refuses a granted path prefix, since only a grant gives one; then
-/// refused when it is a GET, which is a [FetchFromWeb], or carries a header
-/// other than `content-type`; and refused when there are none. Throws a
-/// [FormatException] naming the part.
-List<ProposedRequest> _requestsFromJson(
-  Object? input, [
-  String field = 'requests',
-]) {
+/// which refuses headers and a granted redirect rule, since only a grant
+/// gives one; then refused when it is a GET, which is a [FetchFromWeb], and
+/// refused when there are none. Throws a [FormatException] naming the part.
+ChangingRequests _requestsFromJson(Object? input, [String field = 'requests']) {
   if (input is! List<Object?>) throw FormatException('$field: not a list');
   if (input.isEmpty) throw FormatException('$field: no requests');
-  return [
+  final requests = [
     for (final (i, json) in input.indexed)
       switch (decodeProposedRequest(json, '$field[$i]')) {
-        ProposedRequest(method: Method.get) => throw FormatException(
-          '$field[$i].method: a GET is a fetch',
-        ),
-        ProposedRequest(:final headers)
-            when !headers.keys.every(
-              (h) => _headersSent.contains(h.toLowerCase()),
-            ) =>
-          throw FormatException(
-            '$field[$i].headers: only content-type may be sent',
-          ),
+        ProposedRequest(:final method) when method.changing == null =>
+          throw FormatException('$field[$i].method: a GET is a fetch'),
         final request => request,
       },
   ];
+  return ChangingRequests.of(requests) ??
+      (throw FormatException('$field: not requests that change anything'));
 }
 
 Object? _webResponsesToJson(List<WebResponse> responses) => [
@@ -49,85 +35,128 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
       _ => throw FormatException('$field: not a list'),
     };
 
-Decision _decisionFromJson(JsonObject json, String field) => _at(field, () {
-  final reliedOn = [
-    for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
-      EntryId.parse(hex) ??
-          (throw FormatException('$field.reliedOn[$i]: not an entry id')),
-  ];
-  if (!json.boolean('allow')) {
-    _exactly(field, json, const {'allow', 'why', 'reliedOn'});
-    _noNulls(field, json);
-    return Deny(
-      _denialFromJson(json.raw('why'), '$field.why'),
-      reliedOn: reliedOn,
-    );
-  }
-  _exactly(field, json, const {
-    'allow',
-    'by',
-    'reliedOn',
-    'grantedPathPrefixes',
-    'grantedReply',
-    'grantedCall',
-  });
-  _noNulls(field, json);
-  if (json.raw('grantedCall') case final call?) {
-    if (json.raw('by') != null ||
-        json.raw('grantedPathPrefixes') != null ||
-        json.raw('grantedReply') != null) {
-      throw FormatException('$field: grants a model call and something else');
+/// [json] as the decision on [reach], the reach recorded beside it.
+Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
+  field,
+  () {
+    final reliedOn = [
+      for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
+        EntryId.parse(hex) ??
+            (throw FormatException('$field.reliedOn[$i]: not an entry id')),
+    ];
+    if (!json.boolean('allow')) {
+      _exactly(field, json, const {'allow', 'why', 'reliedOn'});
+      _noNulls(field, json);
+      return Deny(
+        _denialFromJson(json.raw('why'), '$field.why'),
+        reliedOn: reliedOn,
+      );
     }
-    return Allow.toCallTheModel(
-      _callSettingsFromJson(call, '$field.grantedCall'),
-      reliedOn: reliedOn,
-    );
-  }
-  final by = switch (json.raw('by')) {
-    null => null,
-    final raw => _allowedByFromJson(raw, '$field.by'),
-  };
-  final prefixes = [
-    for (final (i, raw)
-        in (json.stringsOrNull('grantedPathPrefixes') ?? []).indexed)
-      PathPrefix.parse(raw) ??
-          (throw FormatException(
-            '$field.grantedPathPrefixes[$i]: not a path prefix',
-          )),
-  ];
-  final reply = json.objectOrNull('grantedReply');
-  if (reply == null) {
-    return Allow(
-      by: switch (by) {
+    _exactly(field, json, const {
+      'allow',
+      'by',
+      'reliedOn',
+      'grantedRedirects',
+      'grantedReply',
+      'grantedCall',
+    });
+    _noNulls(field, json);
+    if (json.raw('grantedCall') case final call?) {
+      if (json.raw('by') != null ||
+          json.raw('grantedRedirects') != null ||
+          json.raw('grantedReply') != null) {
+        throw FormatException('$field: grants a model call and something else');
+      }
+      return Allow.toCallTheModel(
+        _callSettingsFromJson(call, '$field.grantedCall'),
+        reliedOn: reliedOn,
+      );
+    }
+    final by = switch (json.raw('by')) {
+      null => null,
+      final raw => _allowedByFromJson(raw, '$field.by'),
+    };
+    final redirects = switch (json.listOrNull('grantedRedirects')) {
+      null => null,
+      final list => [
+        for (final (i, raw) in list.indexed)
+          decodeRedirectRule(raw, '$field.grantedRedirects[$i]'),
+      ],
+    };
+    final reply = json.objectOrNull('grantedReply');
+    if (reply == null) {
+      final allowedBy = switch (by) {
         final AllowedByRowOrPerson by => by,
         null => null,
         AllowedByStartingModel() => throw FormatException(
           '$field.by: only a model call is allowed by the starting model',
         ),
+      };
+      if (redirects == null) {
+        return Allow.withNoWebRequests(by: allowedBy, reliedOn: reliedOn);
+      }
+      return Allow._web(
+        _grantedWebFromJson(reach, redirects, '$field.grantedRedirects'),
+        by: allowedBy,
+        reliedOn: reliedOn,
+      );
+    }
+    _exactly('$field.grantedReply', reply, const {'to', 'asSignIn'});
+    if (redirects != null) {
+      throw FormatException('$field: grants both redirect rules and a reply');
+    }
+    return Allow.toReplyTo(
+      decodeReplyEndpoint(reply.raw('to'), '$field.grantedReply.to'),
+      asSignIn: decodeSignIn(
+        reply.raw('asSignIn'),
+        '$field.grantedReply.asSignIn',
+      ),
+      by: switch (by) {
+        final AllowedByRow row => row,
+        AllowedByStartingModel() ||
+        AllowedByPerson() ||
+        null => throw FormatException('$field.by: a reply is allowed by a row'),
       },
       reliedOn: reliedOn,
-      grantedPathPrefixes: prefixes,
     );
+  },
+);
+
+/// [rules], recorded one per request of [reach] in order, bound to those
+/// requests. Throws a [FormatException] naming [field] when [reach] makes
+/// no web request, the counts differ, or [GrantedRequest.under] refuses a
+/// rule for its request.
+GrantedWeb _grantedWebFromJson(
+  Reach reach,
+  List<RedirectRule> rules,
+  String field,
+) {
+  GrantedRequest bound(ProposedRequest request, int i) =>
+      GrantedRequest.under(request, rules[i]) ??
+      (throw FormatException('$field[$i]: cannot be granted to its request'));
+  void counts(int requests) {
+    if (rules.length != requests) {
+      throw FormatException('$field: not one rule for each request');
+    }
   }
-  _exactly('$field.grantedReply', reply, const {'to', 'asSignIn'});
-  if (prefixes.isNotEmpty) {
-    throw FormatException('$field: grants both path prefixes and a reply');
+
+  switch (reach) {
+    case MakesWebRequests(:final requests):
+      counts(requests.length);
+      return GrantedWebRequests._(reach, [
+        for (final (i, request) in requests.indexed) bound(request, i),
+      ]);
+    case FetchesFromWeb(:final fetch):
+      counts(1);
+      return GrantedFetch._(reach, bound(fetch.asRequest, 0));
+    case Reads() ||
+        Writes() ||
+        Starts() ||
+        CallsTheModel() ||
+        RepliesToOwnConversation():
+      throw FormatException('$field: granted to a reach with no web request');
   }
-  return Allow.toReplyTo(
-    decodeReplyEndpoint(reply.raw('to'), '$field.grantedReply.to'),
-    asSignIn: decodeSignIn(
-      reply.raw('asSignIn'),
-      '$field.grantedReply.asSignIn',
-    ),
-    by: switch (by) {
-      final AllowedByRow row => row,
-      AllowedByStartingModel() ||
-      AllowedByPerson() ||
-      null => throw FormatException('$field.by: a reply is allowed by a row'),
-    },
-    reliedOn: reliedOn,
-  );
-});
+}
 
 /// The one case [raw] names, a bare word in [words] or an object with
 /// exactly one key, and that key's value; a [FormatException] naming

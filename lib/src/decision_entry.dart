@@ -17,7 +17,10 @@ Object? _reachToJson(Reach reach) {
     Reads(:final path, as: ReadsAs.bytes) => as(Program.readBytes, path),
     Writes(:final file) => as(Program.write, file),
     Starts(:final program, :final args) => as(Executable(program), args),
-    MakesWebRequests(:final requests) => as(Program.makeWebRequests, requests),
+    MakesWebRequests(:final changingRequests) => as(
+      Program.makeWebRequests,
+      changingRequests,
+    ),
     FetchesFromWeb(:final fetch) => as(Program.fetch, fetch),
     CallsTheModel(:final call) => as(Program.askTheModel, call),
     RepliesToOwnConversation(:final content) => as(
@@ -42,7 +45,7 @@ Object? _decisionToJson(Decision decision) => {
   ...switch (decision) {
     Allow(
       :final by,
-      :final grantedPathPrefixes,
+      :final grantedWeb,
       :final grantedReply,
       :final grantedCall,
     ) =>
@@ -50,13 +53,17 @@ Object? _decisionToJson(Decision decision) => {
         'allow': true,
         // Each absent when no rule governs the reach, or when empty or not
         // granted, as reliedOn is. A model call's `by` is read from its
-        // grantedCall, so it is written once, there.
+        // grantedCall, so it is written once, there. A web grant writes
+        // only each request's rule: the reach beside it holds the requests.
         if (grantedCall != null)
           'grantedCall': _callSettingsToJson(grantedCall)
         else if (by != null)
           'by': _allowedByToJson(by),
-        if (grantedPathPrefixes.isNotEmpty)
-          'grantedPathPrefixes': [for (final p in grantedPathPrefixes) p.value],
+        if (grantedWeb != null)
+          'grantedRedirects': [
+            for (final g in grantedWeb.requests)
+              encodeRedirectRule(g.redirects),
+          ],
         if (grantedReply case (:final to, :final asSignIn))
           'grantedReply': {
             'to': encodeReplyEndpoint(to),

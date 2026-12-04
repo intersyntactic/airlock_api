@@ -60,8 +60,9 @@ while (result is Action<ExecResult>) {
   `MakesWebRequests(requests)`, `CallsTheModel(call)` or
   `RepliesToOwnConversation(content)`.
 - `CarriesOutEachProgram`: one method per program, each given that
-  program's own input type, returning null when the machine cannot run it.
-  `program.carriedOutBy(by, input)` calls the program's own method, so
+  program's own input type (a web program's requests bound to their
+  redirect rules), returning null when the machine cannot run it.
+  `program.carriedOutBy(by, input, allowed)` calls the program's own method, so
   whoever carries programs out (the airlock, over its drivers) never casts,
   and a new program is a new method there that the compiler asks for.
 
@@ -72,11 +73,19 @@ while (result is Action<ExecResult>) {
   `BodyToKeep`). A proposal carrying a body or headers is rejected, not
   stripped.
 - `MakeWebRequests` (proposed as `make-web-requests`) takes the exact
-  `ProposedRequest`s a tool built. A GET, a header other than
-  `content-type`, an empty list, and a granted prefix named by the tool are
-  all rejected when the proposal is read.
-- An `Allow` for either names the path prefix each request was granted
-  under, one per request. `/` grants the whole site.
+  requests a tool built, as `ChangingRequests`: at least one, none a GET,
+  no headers, and a body only with its content type. Any key a request
+  doesn't carry, a redirect rule named by the tool included, is rejected
+  when the proposal is read.
+- An `Allow` for either is made from its reach
+  (`Allow.toMakeWebRequests(reach, ruleFor: ...)`, `Allow.toFetch(reach,
+  rule: ...)`) and holds that reach's own requests, each bound to its
+  redirect rule (is_web_request_vocabulary's `GrantedRequest` and
+  `RedirectRule`: follow none, stay under an address prefix, or one hop to
+  another https site).
+- Carrying either out sends the requests the `Allow` holds, and the
+  airlock's driver methods take only `GrantedRequest`s. An `Allow` with no
+  grant of that program's kind sends nothing.
 
 ## A reply
 

@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.31.0
+
+Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
+
+- A `MakeWebRequests` proposal's requests carry no headers: a body is a
+  `RequestBody`, text with its `ContentType`. The airlock's own header
+  check is gone, since the vocabulary can't build or read a header.
+  A request naming a redirect rule, headers, or any key it doesn't carry
+  is rejected when the proposal is read.
+- `Allow.grantedPathPrefixes` is gone. An allowed web action holds
+  `Allow.grantedWeb`, a sealed `GrantedWeb`: `GrantedWebRequests` or
+  `GrantedFetch`, the action's own requests each bound to its
+  `RedirectRule` (`FollowsNoRedirect`, `RedirectsStayUnder` an
+  `AddressPrefix`, or `RedirectsTo` one https origin). It is made only from
+  the reach it grants: `Allow.toMakeWebRequests(reach, ruleFor: ...)`,
+  which asks for each request's rule, or `Allow.toFetch(reach, rule: ...)`.
+  Each returns null when `GrantedRequest.under` refuses a rule for its
+  request. The general `Allow(grantedPathPrefixes: ...)` constructor is
+  gone.
+- The decision entry writes the rules as `grantedRedirects`, one per
+  request of the reach beside it, and reading one back binds them to that
+  reach's requests: a count that doesn't match, a rule `under` refuses, or
+  rules on a reach with no web request are refused.
+- `Allow.withNoPaths` is now `Allow.withNoWebRequests`.
+- `Program.carriedOutBy` takes the `Allow` too. A web program sends the
+  requests the `Allow` holds, never its input's, and
+  `CarriesOutEachProgram.makeWebRequests` / `fetchFromWeb` take only
+  `GrantedRequest`s. An `Allow` with no grant of that program's kind sends
+  nothing: the outcome is `NothingRan`.
+- `MakeWebRequests`' input and the `MakesWebRequests` reach hold
+  `ChangingRequests`: never empty and never a GET, made by
+  `ChangingRequests.of`, which returns null otherwise.
+- `WritesReplyRequests.draw` still returns `ProposedRequest`s, so a reply
+  writer builds them the 0.2 way: `ProposedRequest.change` with a
+  `RequestBody`, and no headers.
+- `WebResponse` is the vocabulary's sealed type, so a fetch's or a
+  request's output reads back as `SuccessfulResponse`,
+  `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
+
+What any earlier version recorded that this one doesn't read: a decision
+with `grantedPathPrefixes`; a `make-web-requests` proposal (its requests
+carry `headers` and a bare body); and the outcome of any `fetch` or
+`make-web-requests` (a 0.1 web response has no `outcome` field). A logbook
+is read by the versions that wrote it, so a running logbook doesn't cross
+this release. A `fetch` proposal is still written to the same bytes.
+
 ## 0.30.0
 
 Breaking only for code that names `LoopUser` or `Suit`; no wire format

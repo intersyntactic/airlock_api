@@ -19,14 +19,10 @@ String teamsMessageOf(String text) =>
 
 /// A POST of the Teams message [text] to [conversation] as [hart], as a tool
 /// builds one.
-ProposedRequest teamsPost(
-  String text, {
-  Map<String, String> headers = const {'content-type': 'application/json'},
-}) => ProposedRequest(
+ProposedRequest teamsPost(String text) => ProposedRequest.change(
   teams,
-  method: Method.post,
+  method: ChangingMethod.post,
   path: conversation,
   signIn: hart,
-  headers: headers,
-  body: teamsMessageOf(text),
+  body: RequestBody(teamsMessageOf(text), ContentType.json),
 );

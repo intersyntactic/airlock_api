@@ -12,7 +12,7 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:test/test.dart';
 
-import 'fixtures.dart' show hart, idOf, teams, teamsMessageOf;
+import 'fixtures.dart' show hart, idOf, teams, teamsMessageOf, teamsPost;
 
 /// [json] as the logbook would hold it and give it back: JSON text.
 JsonObject throughText(Object? json) => JsonObject.decode(jsonEncode(json));
@@ -22,16 +22,17 @@ final reaches = <Reach>[
   Reads(RelativePath('a.dart')),
   Writes(FileText(RelativePath('a.dart'), 'void main() {}')),
   Starts(ProgramName.parse('dart')!, Args(['format', 'a.dart'])),
-  MakesWebRequests([
-    ProposedRequest(
-      teams,
-      method: Method.post,
-      path: WebPath.parse('/v3/conversations/c/activities')!,
-      signIn: hart,
-      headers: const {'content-type': 'application/json'},
-      body: teamsMessageOf('done'),
-    ),
-  ]),
+  MakesWebRequests(
+    ChangingRequests.of([
+      ProposedRequest.change(
+        teams,
+        method: ChangingMethod.post,
+        path: WebPath.parse('/v3/conversations/c/activities')!,
+        signIn: hart,
+        body: RequestBody(teamsMessageOf('done'), ContentType.json),
+      ),
+    ])!,
+  ),
   CallsTheModel(
     ModelCallNamingRequestEntry(request: fixtureEntryId('a model request')),
   ),
@@ -111,18 +112,134 @@ AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) =>
       PlaceInTrajectory.parse,
     );
 
+final _underConversations = RedirectsStayUnder(
+  AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
+);
+
+/// The web allows [reach] can be granted, built from it; none for a reach
+/// that makes no web request.
+List<Allow> webAllowsOf(Reach reach) => switch (reach) {
+  MakesWebRequests() => [
+    Allow.toMakeWebRequests(
+      reach,
+      by: byRow,
+      ruleFor: (_) => _underConversations,
+    )!,
+    Allow.toMakeWebRequests(
+      reach,
+      by: null,
+      ruleFor: (_) => const FollowsNoRedirect(),
+    )!,
+  ],
+  FetchesFromWeb() => [
+    Allow.toFetch(
+      reach,
+      by: byRow,
+      rule: RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
+    )!,
+  ],
+  Reads() ||
+  Writes() ||
+  Starts() ||
+  CallsTheModel() ||
+  RepliesToOwnConversation() => [],
+};
+
 void main() {
+  test('an allowed web action is recorded as the requests its allow sends, '
+      'whatever reach is passed beside it', () {
+    final sent = reaches.whereType<MakesWebRequests>().single;
+    final other = MakesWebRequests(
+      ChangingRequests.of([teamsPost('something else')])!,
+    );
+    final allow = Allow.toMakeWebRequests(
+      sent,
+      by: null,
+      ruleFor: (_) => const FollowsNoRedirect(),
+    )!;
+    final d = decided(other, allow);
+    expect(d.reach, same(sent));
+    final back = readBack(written(d));
+    expect(
+      (back.reach as MakesWebRequests) // cast-ok: written from sent above
+          .requests
+          .single
+          .body
+          ?.text,
+      sent.requests.single.body?.text,
+    );
+    expect(
+      decided(other, const Allow.withNoWebRequests(by: null)).reach,
+      same(other),
+    );
+  });
+
+  test('a recorded web grant must fit the reach recorded beside it', () {
+    final web = reaches.whereType<MakesWebRequests>().single;
+    final read = reaches.whereType<Reads>().first;
+    Object? entryWith(Reach reach, Object? rules) => {
+      ...switch (written(
+        decided(reach, const Allow.withNoWebRequests(by: null)),
+      )) {
+        final Map<String, Object?> json => json,
+        _ => throw StateError('a decision is written as an object'),
+      },
+      'decision': {'allow': true, 'grantedRedirects': rules},
+    };
+    String? whyNot(Object? json) {
+      try {
+        readBack(json);
+        return null;
+      } on FormatException catch (e) {
+        return e.message;
+      }
+    }
+
+    const none = {'rule': 'none'};
+    expect(whyNot(entryWith(web, [none])), isNull);
+    expect(
+      whyNot(entryWith(web, [none, none])),
+      startsWith(
+        'decided.decision.grantedRedirects: not one rule for each request',
+      ),
+    );
+    expect(
+      whyNot(entryWith(web, <Object?>[])),
+      startsWith(
+        'decided.decision.grantedRedirects: not one rule for each request',
+      ),
+    );
+    expect(
+      whyNot(
+        entryWith(web, [
+          {
+            'rule': 'stayUnder',
+            'under': {'origin': '$teams', 'pathPrefix': '/elsewhere/'},
+          },
+        ]),
+      ),
+      startsWith(
+        'decided.decision.grantedRedirects[0]: cannot be granted to its '
+        'request',
+      ),
+    );
+    expect(
+      whyNot(entryWith(read, [none])),
+      startsWith(
+        'decided.decision.grantedRedirects: granted to a reach with no web '
+        'request',
+      ),
+    );
+  });
+
   test('a decision of every reach reads back as it was written, to the same '
       'bytes', () {
     for (final reach in reaches) {
       for (final decision in [
-        Allow.withNoPaths(by: byRow),
-        const Allow.withNoPaths(by: null),
-        const Allow.withNoPaths(by: AllowedByPerson()),
-        Allow(
-          by: byRow,
-          grantedPathPrefixes: [PathPrefix.parse('/v3/conversations/')!],
-        ),
+        Allow.withNoWebRequests(by: byRow),
+        const Allow.withNoWebRequests(by: null),
+        const Allow.withNoWebRequests(by: AllowedByPerson()),
+        ...webAllowsOf(reach),
         Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
         const Deny(RefusedByPerson('stopped')),
         Deny(NoRowCovers(rules: rules)),
@@ -159,11 +276,20 @@ void main() {
         expect(back.decision.runtimeType, decision.runtimeType, reason: why);
         expect(byOf(back.decision), byOf(decision), reason: why);
         expect(back.decision.reliedOn, decision.reliedOn, reason: why);
-        if (decision case Allow(:final grantedPathPrefixes)) {
+        if (decision case Allow(:final grantedWeb)) {
+          final backWeb =
+              (back.decision as Allow) // cast-ok: same type checked above
+                  .grantedWeb;
+          expect(backWeb.runtimeType, grantedWeb.runtimeType, reason: why);
           expect(
-            (back.decision as Allow)
-                .grantedPathPrefixes, // cast-ok: same type checked above
-            grantedPathPrefixes,
+            [
+              for (final g in backWeb?.requests ?? <GrantedRequest>[])
+                g.redirects,
+            ],
+            [
+              for (final g in grantedWeb?.requests ?? <GrantedRequest>[])
+                g.redirects,
+            ],
             reason: why,
           );
           expect(
@@ -200,7 +326,7 @@ void main() {
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
     Object? reachOf(Reach r) =>
-        throughText(written(decided(r, Allow.withNoPaths(by: byRow))))
+        throughText(written(decided(r, Allow.withNoWebRequests(by: byRow))))
             .asUncheckedMap()['reach'];
     expect(reachOf(reaches[0]), {'program': 'read', 'input': 'a.dart'});
     expect(reachOf(reaches[5]), {
@@ -208,12 +334,12 @@ void main() {
       'input': 'report.docx',
     });
     expect(
-      readBack(written(decided(reaches[5], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[5], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<Reads>().having((r) => r.as, 'as', ReadsAs.bytes),
     );
     expect(
-      readBack(written(decided(reaches[6], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[6], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<FetchesFromWeb>()
           .having((r) => r.path.value, 'path', '/v1.0/drives/d/items/i/content')
@@ -228,19 +354,25 @@ void main() {
       ),
     );
     final back = readBack(
-      written(decided(reaches[3], Allow.withNoPaths(by: byRow))),
+      written(decided(reaches[3], Allow.withNoWebRequests(by: byRow))),
     );
     expect(
       back.reach,
       isA<MakesWebRequests>()
-          .having((r) => r.requests.single.body, 'body', teamsMessageOf('done'))
+          .having(
+            (r) => r.requests.single.body?.text,
+            'body',
+            teamsMessageOf('done'),
+          )
           .having((r) => r.requests.single.signIn, 'signIn', hart)
-          .having((r) => r.requests.single.headers, 'headers', {
-            'content-type': 'application/json',
-          }),
+          .having(
+            (r) => r.requests.single.body?.contentType,
+            'contentType',
+            ContentType.json,
+          ),
     );
     expect(
-      readBack(written(decided(reaches[4], Allow.withNoPaths(by: byRow))))
+      readBack(written(decided(reaches[4], Allow.withNoWebRequests(by: byRow))))
           .reach,
       isA<CallsTheModel>().having(
         (r) => r.call.request,
@@ -253,8 +385,9 @@ void main() {
   test('an allow granting no path writes no prefixes, so it keeps the bytes '
       'it had before prefixes existed', () {
     expect(
-      throughText(written(decided(reaches[0], Allow.withNoPaths(by: byRow))))
-          .asUncheckedMap()['decision'],
+      throughText(
+        written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+      ).asUncheckedMap()['decision'],
       {
         'allow': true,
         'by': {
@@ -266,7 +399,7 @@ void main() {
 
   test('an allow no rule governs writes no by, and reads back as null', () {
     final json = throughText(
-      written(decided(reaches[0], const Allow.withNoPaths(by: null))),
+      written(decided(reaches[0], const Allow.withNoWebRequests(by: null))),
     ).asUncheckedMap();
     expect(json['decision'], {'allow': true});
     expect(byOf(readBack(json).decision), isNull);
@@ -519,7 +652,7 @@ void main() {
 
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
-      written(decided(reaches[0], Allow.withNoPaths(by: byRow))),
+      written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
     ).asUncheckedMap();
     String? whyNot(String key, Object? value) {
       try {
@@ -683,7 +816,9 @@ void main() {
         'decision',
         {
           'allow': true,
-          'grantedPathPrefixes': ['/v3/'],
+          'grantedRedirects': [
+            {'rule': 'none'},
+          ],
           'grantedReply': {
             'to': {
               'case': 'in-slack-conversation',
@@ -693,7 +828,7 @@ void main() {
             'asSignIn': 'hart-bot',
           },
         },
-        'decided.decision: grants both path prefixes and a reply',
+        'decided.decision: grants both redirect rules and a reply',
       ),
       (
         'decision',
@@ -714,9 +849,20 @@ void main() {
         {
           'allow': true,
           'by': 'person',
-          'grantedPathPrefixes': ['/v3'],
+          'grantedRedirects': [
+            {'rule': 'to', 'to': 'http://downloads.example'},
+          ],
         },
-        'decided.decision.grantedPathPrefixes[0]: not a path prefix',
+        'decided.decision.grantedRedirects[0].to',
+      ),
+      (
+        'decision',
+        {
+          'allow': true,
+          'by': 'person',
+          'grantedPathPrefixes': ['/v3/'],
+        },
+        'decided.decision: unexpected (grantedPathPrefixes)',
       ),
     ]) {
       expect(whyNot(key, value), startsWith(said), reason: '$key: $value');

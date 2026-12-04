@@ -36,11 +36,11 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<List<WebResponse>>> makeWebRequests(
-    List<ProposedRequest> requests,
+    List<GrantedRequest> requests,
   ) async => const NothingRan('makeWebRequests');
 
   @override
-  Future<Outcome<WebResponse>> fetchFromWeb(WebFetch fetch) async =>
+  Future<Outcome<WebResponse>> fetchFromWeb(GrantedRequest fetch) async =>
       const NothingRan('fetchFromWeb');
 
   @override
@@ -53,6 +53,25 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
     ReplyContent content,
   ) async => const NothingRan('replyToOwnConversation');
 }
+
+/// An allow for [reach], following no redirect when it reaches the web.
+Allow _allowing(Reach reach) => switch (reach) {
+  MakesWebRequests() => Allow.toMakeWebRequests(
+    reach,
+    by: null,
+    ruleFor: (_) => const FollowsNoRedirect(),
+  )!,
+  FetchesFromWeb() => Allow.toFetch(
+    reach,
+    by: null,
+    rule: const FollowsNoRedirect(),
+  )!,
+  Reads() ||
+  Writes() ||
+  Starts() ||
+  CallsTheModel() ||
+  RepliesToOwnConversation() => const Allow.withNoWebRequests(by: null),
+};
 
 /// One input for every program, and the method that carries it out.
 final _each =
@@ -72,7 +91,11 @@ final _each =
         const Args(['status']),
         'runExecutable git',
       ),
-      _one(Program.makeWebRequests, [teamsPost('hi')], 'makeWebRequests'),
+      _one(
+        Program.makeWebRequests,
+        ChangingRequests.of([teamsPost('hi')])!,
+        'makeWebRequests',
+      ),
       _one(
         Program.fetch,
         WebFetch(teams, keep: BodyToKeep.text, signIn: hart),
@@ -99,7 +122,8 @@ final _each =
 })
 _one<I, O>(Program<I, O> program, I input, String method) => (
   method: method,
-  carry: (by) => program.carriedOutBy(by, input),
+  carry: (by) =>
+      program.carriedOutBy(by, input, _allowing(program.reachOf(input))),
   proposal: (at) => program.proposal(input, at: at),
   reach: () => program.reachOf(input),
 );
@@ -211,6 +235,36 @@ void main() {
     );
   });
 
+  test('a fetch proposal is written to the same bytes it was before the '
+      'web request vocabulary 0.2, and those bytes still read', () {
+    // What is_airlock_api 0.29.1 wrote: a loop restarting replays its own
+    // past fetch proposals, so these must keep reading.
+    const written =
+        '{"place":[0,"reply",1],"program":"fetch","input":{"origin":'
+        '"https://smba.trafficmanager.net","path":"/v3/conversations/c/'
+        'activities","signIn":"hart-bot","keep":"text"}}';
+    expect(
+      Program.fetch.proposal(
+        WebFetch(
+          teams,
+          path: conversation,
+          keep: BodyToKeep.text,
+          signIn: hart,
+        ),
+        at: ProposedForTheReply.at(0, 1),
+      ),
+      written,
+    );
+    expect(
+      ActionProposedByAgentLoop.read(written),
+      isA<ActionProposedByAgentLoop>().having(
+        (p) => p.reach,
+        'reach',
+        isA<FetchesFromWeb>(),
+      ),
+    );
+  });
+
   test('a fetch carrying a body or headers is rejected, not stripped', () {
     final fetch = {
       'origin': '$teams',
@@ -245,8 +299,8 @@ void main() {
     );
   });
 
-  test('a GET, a header other than content-type, or no requests at all is '
-      'rejected, naming the part', () {
+  test('a GET, any headers, a granted redirect rule, or no requests at all '
+      'is rejected, naming the part', () {
     String propose(Object? input) => jsonEncode({
       'place': [1, 0, 0],
       'program': 'make-web-requests',
@@ -261,12 +315,7 @@ void main() {
         for (final input in <Object?>[
           [
             encodeProposedRequest(
-              ProposedRequest(teams, path: conversation, signIn: hart),
-            ),
-          ],
-          [
-            encodeProposedRequest(
-              teamsPost('hi', headers: {'x-note': 'the secret'}),
+              ProposedRequest.get(teams, path: conversation, signIn: hart),
             ),
           ],
           [
@@ -277,53 +326,43 @@ void main() {
           ],
           <Object?>[],
           post,
-          // A tool can't say what prefix it was granted, even a narrow one.
-          [
-            {...post, 'grantedPathPrefix': '/'},
-          ],
-          // Two content-types, so the check and the server could read
-          // different ones.
+          // A tool can't say what redirects it was granted, even none.
           [
             {
               ...post,
-              'headers': {
-                'Content-Type': 'text/plain',
-                'content-type': 'application/json',
-              },
+              'redirects': {'rule': 'none'},
             },
+          ],
+          // Nor the old prefix grant.
+          [
+            {...post, 'grantedPathPrefix': '/'},
           ],
         ])
           _rejected(propose(input)),
       ],
       [
         startsWith('input[0].method'),
-        startsWith('input[0].headers'),
-        startsWith('input[0].headers.authorization: carries a credential'),
+        'input[0]: carries a key not expected here',
         startsWith('input: no requests'),
         startsWith('input: not a list'),
-        startsWith('input[0].grantedPathPrefix'),
-        startsWith('input[0].headers'),
+        'input[0]: carries a key not expected here',
+        'input[0]: carries a key not expected here',
       ],
     );
     expect(
-      ActionProposedByAgentLoop.read(
-        propose([
-          encodeProposedRequest(
-            teamsPost('hi', headers: {'Content-Type': 'application/json'}),
-          ),
-        ]),
-      ),
+      ActionProposedByAgentLoop.read(propose([post])),
       isA<ActionProposedByAgentLoop>(),
-      reason: 'content-type may be sent in any case',
+      reason: 'a POST with a body and its content type is read',
     );
   });
 
   test('a proposal to make web requests read back says exactly what it would '
       'send', () {
     final proposal = ActionProposedByAgentLoop.read(
-      Program.makeWebRequests.proposal([
-        teamsPost('open'),
-      ], at: ProposedForTheReply.at(0, 1)),
+      Program.makeWebRequests.proposal(
+        ChangingRequests.of([teamsPost('open')])!,
+        at: ProposedForTheReply.at(0, 1),
+      ),
     );
     expect(
       proposal,
@@ -331,7 +370,7 @@ void main() {
         (p) => p.reach,
         'reach',
         isA<MakesWebRequests>().having(
-          (r) => r.requests.single.body,
+          (r) => r.requests.single.body?.text,
           'body',
           teamsMessageOf('open'),
         ),
