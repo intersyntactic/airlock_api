@@ -29,6 +29,12 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   `CarriesOutEachProgram.makeWebRequests` / `fetchFromWeb` take only
   `GrantedRequest`s. An `Allow` with no grant of that program's kind sends
   nothing: the outcome is `NothingRan`.
+- A model call and a reply are handed their grant the same way.
+  `CarriesOutEachProgram.askTheModel` takes the `Allow.grantedCall` it
+  goes out as, and `replyToOwnConversation` takes the `Allow.grantedReply`
+  endpoint and sign-in it posts to, so a driver can't send either without
+  one. An `Allow` that holds none answers `NothingRan` without reaching
+  the driver.
 - `MakeWebRequests`' input and the `MakesWebRequests` reach hold
   `ChangingRequests`: never empty and never a GET, made by
   `ChangingRequests.of`, which returns null otherwise.

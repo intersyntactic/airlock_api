@@ -1,12 +1,26 @@
 import 'dart:convert';
 
+import 'package:is_airlock_api/is_airlock_api.dart'
+    show AllowedByRow, RuleName, TrajectoryId;
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
+    show AddressInExternalSystem, RepliesThroughDriverToAddress;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart'
+    show ModelAndSignIn, ModelName, ModelSignInName;
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:is_shapes/is_shapes.dart' show TrajectoryId;
 import 'package:is_shapes/testing.dart';
 import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 final hart = SignIn.parse('hart-bot')!;
+final rules = fixtureEntryId('a rules version');
+final byRow = AllowedByRow(RuleName.parse('everyone-sonnet')!, rules: rules);
+final sonnet = ModelAndSignIn(
+  signIn: ModelSignInName.parse('nick-claude-team')!,
+  model: ModelName.parse('claude-sonnet-5-5')!,
+);
+final ownWhatsApp = RepliesThroughDriverToAddress(
+  AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
+);
 final teams = Origin.parse('https://smba.trafficmanager.net')!;
 final conversation = WebPath.parse('/v3/conversations/c/activities')!;
 

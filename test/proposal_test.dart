@@ -6,6 +6,7 @@ import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
@@ -46,16 +47,27 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
   @override
   Future<Outcome<ModelReply>> askTheModel(
     ModelCallNamingRequestEntry call,
+    CallSettingsGranted granted,
   ) async => const NothingRan('askTheModel');
 
   @override
   Future<Outcome<List<PostedMessage>>> replyToOwnConversation(
     ReplyContent content,
+    ({ReplyEndpoint to, SignIn asSignIn}) granted,
   ) async => const NothingRan('replyToOwnConversation');
 }
 
-/// An allow for [reach], following no redirect when it reaches the web.
+/// An allow for [reach], following no redirect when it reaches the web, and
+/// granted its call settings or reply endpoint when it needs one.
 Allow _allowing(Reach reach) => switch (reach) {
+  CallsTheModel() => Allow.toCallTheModel(
+    CallGoesAsStartingModel(sonnet, rules: rules),
+  ),
+  RepliesToOwnConversation() => Allow.toReplyTo(
+    ownWhatsApp,
+    asSignIn: hart,
+    by: byRow,
+  ),
   MakesWebRequests() => Allow.toMakeWebRequests(
     reach,
     by: null,
@@ -66,11 +78,7 @@ Allow _allowing(Reach reach) => switch (reach) {
     by: null,
     rule: const FollowsNoRedirect(),
   )!,
-  Reads() ||
-  Writes() ||
-  Starts() ||
-  CallsTheModel() ||
-  RepliesToOwnConversation() => const Allow.withNoWebRequests(by: null),
+  Reads() || Writes() || Starts() => const Allow.withNoWebRequests(by: null),
 };
 
 /// One input for every program, and the method that carries it out.

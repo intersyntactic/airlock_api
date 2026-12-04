@@ -182,8 +182,9 @@ sealed class Program<I, O> {
   /// [input], as [allowed] grants it, carried out by [by]'s method for this
   /// program; null when [by] cannot run it. A web program sends the
   /// requests [allowed] itself holds, each bound to its redirect rule
-  /// ([Allow.grantedWeb]), never [input]'s, and sends nothing when it holds
-  /// none of that program's kind.
+  /// ([Allow.grantedWeb]), never [input]'s. A model call is handed
+  /// [Allow.grantedCall] and a reply [Allow.grantedReply]. Each sends
+  /// nothing when [allowed] holds no grant of its kind.
   Future<Outcome<O>>? carriedOutBy(
     CarriesOutEachProgram by,
     I input,
@@ -240,14 +241,18 @@ abstract interface class CarriesOutEachProgram {
   /// The GET [fetch], following only the redirects its own rule lets it.
   Future<Outcome<WebResponse>>? fetchFromWeb(GrantedRequest fetch);
 
-  /// [call] sent as the sign-in, model and effort the airlock granted, in
-  /// [Allow.grantedCall]: the call names none of them.
-  Future<Outcome<ModelReply>>? askTheModel(ModelCallNamingRequestEntry call);
+  /// [call] sent as the sign-in, model and effort [granted] names: the
+  /// call names none of them.
+  Future<Outcome<ModelReply>>? askTheModel(
+    ModelCallNamingRequestEntry call,
+    CallSettingsGranted granted,
+  );
 
-  /// [content] posted to the endpoint and as the sign-in the airlock
-  /// granted, in [Allow.grantedReply].
+  /// [content] posted to [granted]'s endpoint as its sign-in: the content
+  /// names neither.
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
     ReplyContent content,
+    ({ReplyEndpoint to, SignIn asSignIn}) granted,
   );
 }
 
@@ -501,7 +506,12 @@ final class ReplyToOwnConversation
     CarriesOutEachProgram by,
     ReplyContent content,
     Allow allowed,
-  ) => by.replyToOwnConversation(content);
+  ) => switch (allowed.grantedReply) {
+    final granted? => by.replyToOwnConversation(content, granted),
+    null => Future.value(
+      const NothingRan('the allow grants no reply endpoint'),
+    ),
+  };
 
   @override
   _Wire<ReplyContent, List<PostedMessage>> get _wire => const _Wire(
@@ -566,7 +576,10 @@ final class AskTheModel
     CarriesOutEachProgram by,
     ModelCallNamingRequestEntry call,
     Allow allowed,
-  ) => by.askTheModel(call);
+  ) => switch (allowed.grantedCall) {
+    final granted? => by.askTheModel(call, granted),
+    null => Future.value(const NothingRan('the allow grants no call settings')),
+  };
 
   @override
   _Wire<ModelCallNamingRequestEntry, ModelReply> get _wire => const _Wire(
