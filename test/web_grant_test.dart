@@ -100,7 +100,7 @@ void main() {
   test('no allow is made when a rule cannot be granted to its request', () {
     for (final (why, rule) in [
       ('a prefix that does not cover it', _stayUnder('/elsewhere/')),
-      ("a second site that is the request's own", RedirectsTo.of(teams)!),
+      ("a second site that is the request's own", RedirectsTo.of([teams])!),
     ]) {
       expect(
         Allow.toMakeWebRequests(

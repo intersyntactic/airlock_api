@@ -194,7 +194,7 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
       reach,
       addressedTo: addressed,
       by: byRow,
-      rule: RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
+      rule: RedirectsTo.of([Origin.parse('https://downloads.example')!])!,
     )!,
   ],
   Reads() ||
@@ -438,6 +438,10 @@ void main() {
       ),
     ]);
     expect(sent(replyToTeams).single.$3, 'hart-bot');
+    expect(
+      replyToSlack.requests.single.proposed.body?.contentType.value,
+      'application/json; charset=utf-8',
+    );
   });
 
   test("a reply's grant refuses what its endpoint can't send", () {

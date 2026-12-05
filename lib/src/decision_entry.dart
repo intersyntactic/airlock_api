@@ -93,9 +93,9 @@ Object? _grantedReplyToJson(GrantedReply granted) => {
 };
 
 /// The line of a decision entry a person reads: where, what and the
-/// answer, with every control character replaced by `?`, since a path, an
-/// argument or a reason can hold a newline and the line must stay one.
-/// It begins with the trajectory's id, so it never begins `pool `.
+/// answer, as one JSON string. A path, an argument or a reason can hold a
+/// newline; as a JSON string it is escaped, not lost, the line stays one,
+/// and it begins with `"`, so it never begins `pool `.
 String _lineForPeople(
   TrajectoryId trajectory,
   String place,
@@ -123,10 +123,7 @@ String _lineForPeople(
       }})',
     Deny(:final reason) => 'deny: ${jsonEncode(_denialToJson(reason))}',
   };
-  return '${trajectory.hex}@$place $what -> $answer'.replaceAll(
-    RegExp(r'[\x00-\x1f\x7f]'),
-    '?',
-  );
+  return jsonEncode('${trajectory.hex}@$place $what -> $answer');
 }
 
 /// [by] as the logbook holds it: a bare word for a case that carries

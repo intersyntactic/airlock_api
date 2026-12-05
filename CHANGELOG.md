@@ -3,8 +3,9 @@
 ## 0.31.0
 
 Breaking, wire included: on the web_address 0.2 line, with
-is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.4.2 (was
-^0.1.1), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
+is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.5.0 (was
+^0.1.1; a `to` redirect rule now names a set of https sites, on the wire
+a sorted list), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
 is_model_vocabulary ^0.6.0, is_program_request_vocabulary ^0.3.0,
 is_file_request_vocabulary ^0.5.0, is_relative_path_vocabulary ^0.2.1,
 is_shapes ^0.7.1 and is_sign_in_vocabulary ^0.1.3. New:

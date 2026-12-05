@@ -158,6 +158,14 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
   final List<GrantedRequest> requests;
 }
 
+/// The content type of every pinned-body reply, as conversation
+/// vocabulary's reply-body design (D3) fixes it: JSON with its charset, as
+/// Slack's Web API asks for. One value, so whoever builds a reply from its
+/// grant sends the same bytes.
+final pinnedReplyContentType = ContentType.parse(
+  'application/json; charset=utf-8',
+)!; // a well-formed media type
+
 /// A reply to an endpoint that names its conversation in the body, such as
 /// Slack's: the text of each message its [WritesPinnedBodyReplyRequests]
 /// drew, each sent as one POST whose body is the endpoint's
@@ -189,7 +197,7 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
             method: ChangingMethod.post,
             path: to.path,
             signIn: asSignIn,
-            body: RequestBody(jsonEncode(body), ContentType.json),
+            body: RequestBody(jsonEncode(body), pinnedReplyContentType),
             keep: BodyToKeep.text,
           ),
           const FollowsNoRedirect(),

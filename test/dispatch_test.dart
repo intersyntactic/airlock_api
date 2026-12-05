@@ -48,7 +48,7 @@ void main() {
   test('serving reads back as written, the pool only from its line', () {
     final plain = DriverPoolServing.fromJson(
       webPool,
-      throughText(PoolServing(pool: webPool, run: run).toJson()),
+      throughText(PoolServing.of(webPool, run)!.toJson()),
     );
     expect(plain, isA<PoolServing>());
     expect((plain.pool, plain.run), (webPool, run));
@@ -66,7 +66,7 @@ void main() {
     );
     final served = program as ProgramPoolServing; // cast-ok: written as one
     expect(served.suit.name, 'suit-3');
-    expect(served.installedPrograms, {git});
+    expect(served.installedPrograms, [git]);
     expect(program.pool, programPoolOf(suit3));
     expect(
       ProgramPoolServing(
@@ -76,6 +76,45 @@ void main() {
       ).toJson().containsKey('suit'),
       isFalse,
     );
+  });
+
+  test("a suit's program pool serves only with its installed programs, "
+      'chosen by the pool line alone', () {
+    expect(PoolServing.of(programPoolOf(suit3), run), isNull);
+    expect(
+      () => DriverPoolServing.fromJson(
+        programPoolOf(suit3),
+        JsonObject.of({'run': run.id}),
+      ),
+      refusedAt('serving'),
+    );
+    final none = DriverPoolServing.fromJson(
+      programPoolOf(suit3),
+      JsonObject.of({'run': run.id, 'installedPrograms': <String>[]}),
+    );
+    expect(
+      (none as ProgramPoolServing).installedPrograms,
+      isEmpty,
+    ); // cast-ok: a program pool
+  });
+
+  test('installed programs are kept once each, sorted and frozen', () {
+    final [git, dart, ls] = [
+      for (final n in ['git', 'dart', 'ls']) ProgramName.parse(n)!,
+    ];
+    final given = {git, dart};
+    final serving = ProgramPoolServing(
+      suit: suit3,
+      run: run,
+      installedPrograms: [...given, git],
+    );
+    given.add(ls);
+    expect(
+      [for (final p in serving.installedPrograms) p.value],
+      ['dart', 'git'],
+    );
+    expect(() => serving.installedPrograms.add(ls), throwsUnsupportedError);
+    expect(serving.toJson()['installedPrograms'], ['dart', 'git']);
   });
 
   test("serving and stopped are written as is_logbook_format's pool line, "
@@ -146,7 +185,7 @@ void main() {
           'installedPrograms': ['git'],
         }),
       ),
-      refusedAt('serving: lists installed programs under web-driver'),
+      refusedAt('serving: unexpected (installedPrograms)'),
     );
   });
 

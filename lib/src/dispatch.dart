@@ -186,36 +186,33 @@ sealed class DriverPoolServing {
   JsonObject toJson();
 
   /// [json], the JSON after an entry's pool line naming [pool], read back
-  /// strictly: a [ProgramPoolServing] when it lists installed programs,
-  /// whose suit is read from [pool], and [PoolServing] otherwise. A key the
-  /// case does not know, a part that is not what it names, or installed
-  /// programs under a pool that is no suit's program pool throws a
-  /// [FormatException] naming the part.
+  /// strictly, its case chosen by [pool] alone: a [ProgramPoolServing],
+  /// which must list its installed programs (an empty list is the honest
+  /// "none"), when [pool] is a suit's program pool, and [PoolServing]
+  /// otherwise. A key the case does not know, or a part that is not what it
+  /// names, throws a [FormatException] naming the part.
   static DriverPoolServing fromJson(
     DriverPoolName pool,
     JsonObject json, [
     String field = 'serving',
   ]) => _at(field, () {
-    if (json.raw('installedPrograms') == null) {
+    final run = _runFromJson(json, field);
+    final suit = suitOfProgramPool(pool);
+    if (suit == null) {
       _exactly(field, json, const {'run'});
-      return PoolServing(pool: pool, run: _runFromJson(json, field));
+      return PoolServing._(pool, run);
     }
     _exactly(field, json, const {'run', 'installedPrograms'});
     return ProgramPoolServing(
-      suit:
-          suitOfProgramPool(pool) ??
-          (throw FormatException(
-            '$field: lists installed programs under $pool, no suit\'s '
-            'program pool',
-          )),
-      run: _runFromJson(json, field),
-      installedPrograms: {
+      suit: suit,
+      run: run,
+      installedPrograms: [
         for (final (i, name) in json.strings('installedPrograms').indexed)
           ProgramName.parse(name) ??
               (throw FormatException(
                 '$field.installedPrograms[$i]: not a program',
               )),
-      },
+      ],
     );
   });
 }
@@ -224,7 +221,12 @@ sealed class DriverPoolServing {
 /// unit's configuration names it once for both the driver and its stop
 /// hook.
 final class PoolServing extends DriverPoolServing {
-  const PoolServing({required this.pool, required this.run});
+  const PoolServing._(this.pool, this.run);
+
+  /// [run] serving [pool]; null when [pool] is a suit's program pool, which
+  /// only a [ProgramPoolServing], with its installed programs, may serve.
+  static PoolServing? of(DriverPoolName pool, UnitRun run) =>
+      suitOfProgramPool(pool) == null ? PoolServing._(pool, run) : null;
 
   @override
   final DriverPoolName pool;
@@ -242,18 +244,28 @@ final class PoolServing extends DriverPoolServing {
 /// the entry's pool line, which the logbook accepts only from a member of
 /// that pool, so no driver can serve as another suit's.
 final class ProgramPoolServing extends DriverPoolServing {
-  const ProgramPoolServing({
+  /// [installedPrograms] kept once each, sorted by name, and frozen, so one
+  /// set of programs is always written as the same bytes.
+  ProgramPoolServing({
     required this.suit,
     required this.run,
-    required this.installedPrograms,
-  });
+    required Iterable<ProgramName> installedPrograms,
+  }) : installedPrograms = _onceEachByName(installedPrograms);
+
+  static List<ProgramName> _onceEachByName(Iterable<ProgramName> programs) {
+    final byName = {for (final p in programs) p.value: p};
+    return List.unmodifiable([
+      for (final name in byName.keys.toList()..sort()) byName[name]!,
+    ]);
+  }
 
   final Suit suit;
 
   @override
   final UnitRun run;
 
-  final Set<ProgramName> installedPrograms;
+  /// Each installed program once, sorted by name.
+  final List<ProgramName> installedPrograms;
 
   @override
   DriverPoolName get pool => programPoolOf(suit);

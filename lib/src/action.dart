@@ -1178,11 +1178,14 @@ final class AirlockDecisionOnAction<P> {
   /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
   ///   then, for an [Allow], its [Allow.addressedTo] pool and valid-until
   ///   lines, written only by is_logbook_format;
-  /// - one line for a person, beginning `<trajectory>@<place>`, with every
-  ///   control character replaced, so it can't break into two lines or
-  ///   begin as a pool line;
-  /// - one line of JSON, the decision a driver reads: the reach, as the
-  ///   program and input that make it, and what the allow grants.
+  /// - one line for a person, `<trajectory>@<place> <what> -> <answer>` as
+  ///   one JSON string, so a newline in it is escaped, never lost, and the
+  ///   line can't begin as a pool line;
+  /// - one line of JSON: the reach, as the program and input that make it,
+  ///   and what the allow grants. A driver sends only the grant
+  ///   ([Allow.grantedWeb], [Allow.grantedReply], [Allow.grantedCall]),
+  ///   never the reach: for a reply the reach still holds the proposal's
+  ///   content, which the grant was drawn from.
   Uint8List toEntryBody(Object? Function(P place) placeToJson) {
     final placeJson = placeToJson(place);
     return DecisionBody(
@@ -1222,8 +1225,8 @@ final class AirlockDecisionOnAction<P> {
         '$field: not one line for a person and one of JSON after the head',
       );
     }
-    final json = JsonObject.decode(lines[1]);
     return _at(field, () {
+      final json = JsonObject.decode(lines[1]);
       _exactly(field, json, const {'trajectory', 'place', 'reach', 'decision'});
       final reach = _reachFromJson(json.object('reach'), '$field.reach');
       return AirlockDecisionOnAction(

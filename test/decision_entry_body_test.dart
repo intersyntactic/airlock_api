@@ -85,8 +85,12 @@ void main() {
       final lines = linesAfterHead(body);
       expect(lines, hasLength(3), reason: 'two lines, each ending in \\n');
       expect(lines.last, isEmpty);
-      expect(lines.first, startsWith(idOf('started root').hex));
-      expect(lines.first, isNot(contains('\n')));
+      expect(lines.first, startsWith('"${idOf('started root').hex}'));
+      expect(
+        jsonDecode(lines.first),
+        contains(forging.args.args.single),
+        reason: "the person's line keeps the argument, newlines and all",
+      );
       expect(jsonDecode(lines[1]), isA<Map<String, Object?>>());
       expect(
         (read(body).reach as Starts).args.args, // cast-ok: forging is a Starts
