@@ -110,6 +110,20 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   UnreadableRules(:final entry) => {
     'unreadableRules': {'entry': entry.hex},
   },
+  MayHaveRunBefore(:final target, :final previous) => {
+    'mayHaveRunBefore': {
+      'target': _whatAnActionChangesToJson(target),
+      'previous': previous.hex,
+    },
+  },
   RefusedByRules(:final why) => {'refusedByRules': why},
   RefusedByPerson(:final why) => {'refusedByPerson': why},
 };
+
+/// [target] as a one-key object naming its case.
+Object? _whatAnActionChangesToJson(WhatAnActionChanges target) =>
+    switch (target) {
+      ChangesAtOrigin(:final origin) => {'origin': encodeOrigin(origin)},
+      ChangesThroughProgram(:final program) => {'program': program.value},
+      ChangesFileAt(:final path) => {'file': encodeRelativePath(path)},
+    };

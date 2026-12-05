@@ -29,6 +29,15 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   `CarriesOutEachProgram.makeWebRequests` / `fetchFromWeb` take only
   `GrantedRequest`s. An `Allow` with no grant of that program's kind sends
   nothing: the outcome is `NothingRan`.
+- `MayHaveRunBefore(target, previous:)`, a new `DenialReason`: an earlier
+  action that changed `target` stopped partway, in the outcome `previous`,
+  so nothing may change `target` again on that trajectory without a
+  person. `target` is a sealed `WhatAnActionChanges`: `ChangesAtOrigin`,
+  `ChangesThroughProgram` or `ChangesFileAt` (compared by path text).
+  `WhatAnActionChanges.of(reach)` says what a reach changes: nothing for a
+  read, a model call or a reply. On the wire it is
+  `{"mayHaveRunBefore": {"target": {"origin" | "program" | "file": ...},
+  "previous": <id>}}`.
 - `MakeWebRequests`' input and the `MakesWebRequests` reach hold
   `ChangingRequests`: never empty and never a GET, made by
   `ChangingRequests.of`, which returns null otherwise.
