@@ -46,6 +46,7 @@ bool _allowed(String target) {
       'is_content_id',
       'is_conversation_vocabulary',
       'is_file_request_vocabulary',
+      'is_logbook_format',
       'is_model_vocabulary',
       'is_outcome_vocabulary',
       'is_program_request_vocabulary',

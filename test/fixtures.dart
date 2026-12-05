@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show AllowedByRow, RuleName, TrajectoryId;
+    show AllowHead, AllowedByRow, DriverPoolName, RuleName, TrajectoryId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem, RepliesThroughDriverToAddress;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
@@ -12,6 +12,13 @@ import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 final hart = SignIn.parse('hart-bot')!;
+
+/// An allow's address: the pool `web-driver`, takeable until a fixed
+/// instant.
+final addressed = AllowHead(
+  DriverPoolName.parse('web-driver')!,
+  DateTime.utc(2026, 12, 5, 12),
+);
 final rules = fixtureEntryId('a rules version');
 final byRow = AllowedByRow(RuleName.parse('everyone-sonnet')!, rules: rules);
 final sonnet = ModelAndSignIn(

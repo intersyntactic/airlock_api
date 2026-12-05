@@ -70,6 +70,7 @@ void main() {
     final rules = {a: const FollowsNoRedirect(), b: _stayUnder('/v3/')};
     final allowed = Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: null,
       ruleFor: (request) => rules[request]!,
     )!;
@@ -88,6 +89,7 @@ void main() {
       'input of the same size', () async {
     final allowed = Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: null,
       ruleFor: (_) => const FollowsNoRedirect(),
     )!;
@@ -103,7 +105,12 @@ void main() {
       ("a second site that is the request's own", RedirectsTo.of(teams)!),
     ]) {
       expect(
-        Allow.toMakeWebRequests(reach, by: null, ruleFor: (_) => rule),
+        Allow.toMakeWebRequests(
+          reach,
+          addressedTo: addressed,
+          by: null,
+          ruleFor: (_) => rule,
+        ),
         isNull,
         reason: why,
       );
@@ -116,10 +123,18 @@ void main() {
       WebFetch(teams, path: conversation, keep: BodyToKeep.text),
     );
     for (final (why, allowed) in [
-      ('no web grant', const Allow.withNoWebRequests(by: null)),
+      (
+        'no web grant',
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
+      ),
       (
         'a fetch grant',
-        Allow.toFetch(fetchReach, by: null, rule: const FollowsNoRedirect())!,
+        Allow.toFetch(
+          fetchReach,
+          addressedTo: addressed,
+          by: null,
+          rule: const FollowsNoRedirect(),
+        )!,
       ),
     ]) {
       final by = _RecordsWebRequests();
@@ -145,7 +160,12 @@ void main() {
     Program.fetch.carriedOutBy(
       bound,
       fetch,
-      Allow.toFetch(FetchesFromWeb(fetch), by: null, rule: _stayUnder('/v3/'))!,
+      Allow.toFetch(
+        FetchesFromWeb(fetch),
+        addressedTo: addressed,
+        by: null,
+        rule: _stayUnder('/v3/'),
+      )!,
     );
     expect(bound.handed.single.proposed.method, Method.get);
     expect(bound.handed.single.proposed.path, conversation);
@@ -159,7 +179,7 @@ void main() {
       await Program.fetch.carriedOutBy(
         unbound,
         fetch,
-        const Allow.withNoWebRequests(by: null),
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
       ),
       isA<NothingRan>(),
     );

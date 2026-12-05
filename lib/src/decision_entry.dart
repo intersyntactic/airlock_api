@@ -78,9 +78,42 @@ Object? _decisionToJson(Decision decision) => {
     'reliedOn': [for (final e in decision.reliedOn) e.hex],
 };
 
-EntryId _proposedFromJson(JsonObject json, String field) =>
-    EntryId.parse(json.stringOrNull('proposed') ?? '') ??
-    (throw FormatException('$field.proposed: not an entry id'));
+/// The line of a decision entry a person reads: where, what and the
+/// answer, with every control character replaced by `?`, since a path, an
+/// argument or a reason can hold a newline and the line must stay one.
+/// It begins with the trajectory's id, so it never begins `pool `.
+String _lineForPeople(
+  TrajectoryId trajectory,
+  String place,
+  Reach reach,
+  Decision decision,
+) {
+  final what = switch (reach) {
+    Reads(:final path) => 'reads ${path.value}',
+    Writes(:final file) => 'writes ${file.path.value}',
+    Starts(:final program, :final args) =>
+      'starts ${program.value} ${args.args.join(' ')}',
+    MakesWebRequests(:final requests) =>
+      'makes web requests ${requests.map((r) => '${r.origin}${r.path}').join(', ')}',
+    FetchesFromWeb(:final fetch) => 'fetches ${fetch.origin}${fetch.path}',
+    RepliesToOwnConversation() => 'replies to its own conversation',
+    CallsTheModel(:final call) => 'asks the model, naming ${call.request.hex}',
+  };
+  final answer = switch (decision) {
+    Allow(:final by, :final addressedTo) =>
+      'allow to pool ${addressedTo.pool} (by ${switch (by) {
+        null => 'no rule',
+        AllowedByRow(:final rule) => 'row ${rule.value}',
+        AllowedByStartingModel() => 'starting model',
+        AllowedByPerson() => 'the person',
+      }})',
+    Deny(:final reason) => 'deny: ${jsonEncode(_denialToJson(reason))}',
+  };
+  return '${trajectory.hex}@$place $what -> $answer'.replaceAll(
+    RegExp(r'[\x00-\x1f\x7f]'),
+    '?',
+  );
+}
 
 /// [by] as the logbook holds it: a bare word for a case that carries
 /// nothing, a one-key object for one that carries a value.

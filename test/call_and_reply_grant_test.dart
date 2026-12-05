@@ -61,14 +61,19 @@ void main() {
   final call = ModelRequestEntryId(request: fixtureEntryId('a model request'));
   final content = ReplyContent(text: ReplyText.parse('done')!);
   final asStartingModel = CallGoesAsStartingModel(sonnet, rules: rules);
-  final toReply = Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow);
+  final toReply = Allow.toReplyTo(
+    ownWhatsApp,
+    asSignIn: hart,
+    addressedTo: addressed,
+    by: byRow,
+  );
 
   test("a model call is handed the allow's own call settings", () {
     final by = _RecordsGrants();
     Program.askTheModel.carriedOutBy(
       by,
       call,
-      Allow.toCallTheModel(asStartingModel),
+      Allow.toCallTheModel(asStartingModel, addressedTo: addressed),
     );
     expect(by.calls, [same(asStartingModel)]);
   });
@@ -79,7 +84,10 @@ void main() {
     expect(by.replies, [(to: ownWhatsApp, asSignIn: hart)]);
   });
 
-  const grantingNothing = Allow.withNoWebRequests(by: null);
+  final grantingNothing = Allow.withNoWebRequests(
+    addressedTo: addressed,
+    by: null,
+  );
 
   for (final (name, allowed) in [
     ('no grant', grantingNothing),
@@ -95,7 +103,10 @@ void main() {
 
   for (final (name, allowed) in [
     ('no grant', grantingNothing),
-    ("a model call's grant", Allow.toCallTheModel(asStartingModel)),
+    (
+      "a model call's grant",
+      Allow.toCallTheModel(asStartingModel, addressedTo: addressed),
+    ),
   ]) {
     test('a reply allowed with $name reaches no driver', () async {
       final by = _RecordsGrants();

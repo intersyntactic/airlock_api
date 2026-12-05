@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_logbook_format/is_logbook_format.dart'
+    show DecisionBody, DenyHead;
 import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
@@ -14,6 +16,7 @@ import 'package:test/test.dart';
 
 import 'fixtures.dart'
     show
+        addressed,
         byRow,
         hart,
         idOf,
@@ -110,14 +113,35 @@ AirlockDecisionOnAction<PlaceInTrajectory> decided(
   proposed: proposed,
 );
 
-Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) =>
-    d.toJson((p) => p.toJson());
+/// [d]'s entry body, its lines after the head.
+List<String> linesAfterHead(AirlockDecisionOnAction<PlaceInTrajectory> d) {
+  final rest = utf8.decode(
+    DecisionBody.parse(d.toEntryBody((p) => p.toJson()))!.rest,
+  );
+  return rest.substring(0, rest.length - 1).split('\n');
+}
 
-AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) =>
-    AirlockDecisionOnAction.fromJson(
-      throughText(json),
-      PlaceInTrajectory.parse,
-    );
+/// The JSON line of [d]'s entry body.
+Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) =>
+    JsonObject.decode(linesAfterHead(d)[1]);
+
+/// [json] as a decision entry's JSON line, read back through
+/// [AirlockDecisionOnAction.fromEntryBody] under the head its `allow`
+/// calls for, after the person's line.
+AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) {
+  final allows = switch (json) {
+    {'decision': {'allow': true}} => true,
+    _ => false,
+  };
+  return AirlockDecisionOnAction.fromEntryBody(
+    DecisionBody(
+      ObjectId.parse(proposed.hex)!,
+      allows ? addressed : DenyHead.deny,
+      utf8.encode('a line for a person\n${jsonEncode(json)}\n'),
+    ).encode(),
+    PlaceInTrajectory.parse,
+  );
+}
 
 final _underConversations = RedirectsStayUnder(
   AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
@@ -129,11 +153,13 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
   MakesWebRequests() => [
     Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: byRow,
       ruleFor: (_) => _underConversations,
     )!,
     Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: null,
       ruleFor: (_) => const FollowsNoRedirect(),
     )!,
@@ -141,6 +167,7 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
   FetchesFromWeb() => [
     Allow.toFetch(
       reach,
+      addressedTo: addressed,
       by: byRow,
       rule: RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
     )!,
@@ -161,6 +188,7 @@ void main() {
     );
     final allow = Allow.toMakeWebRequests(
       sent,
+      addressedTo: addressed,
       by: null,
       ruleFor: (_) => const FollowsNoRedirect(),
     )!;
@@ -176,7 +204,10 @@ void main() {
       sent.requests.single.body?.text,
     );
     expect(
-      decided(other, const Allow.withNoWebRequests(by: null)).reach,
+      decided(
+        other,
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
+      ).reach,
       same(other),
     );
   });
@@ -186,7 +217,10 @@ void main() {
     final read = reaches.whereType<Reads>().first;
     Object? entryWith(Reach reach, Object? rules) => {
       ...switch (written(
-        decided(reach, const Allow.withNoWebRequests(by: null)),
+        decided(
+          reach,
+          Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        ),
       )) {
         final Map<String, Object?> json => json,
         _ => throw StateError('a decision is written as an object'),
@@ -243,9 +277,9 @@ void main() {
       'bytes', () {
     for (final reach in reaches) {
       for (final decision in [
-        Allow.withNoWebRequests(by: byRow),
-        const Allow.withNoWebRequests(by: null),
-        const Allow.withNoWebRequests(by: AllowedByPerson()),
+        Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        Allow.withNoWebRequests(addressedTo: addressed, by: AllowedByPerson()),
         ...webAllowsOf(reach),
         Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
         const Deny(RefusedByPerson('stopped')),
@@ -257,15 +291,29 @@ void main() {
         Deny(UnreadableRules(entry: rules)),
         for (final target in changedTargets)
           Deny(MayHaveRunBefore(target, previous: lease)),
-        Allow.toReplyTo(ownSlack, asSignIn: hart, by: byRow),
-        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
-        Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+        Allow.toReplyTo(
+          ownSlack,
+          asSignIn: hart,
+          addressedTo: addressed,
+          by: byRow,
+        ),
+        Allow.toReplyTo(
+          ownWhatsApp,
+          asSignIn: hart,
+          addressedTo: addressed,
+          by: byRow,
+        ),
+        Allow.toCallTheModel(
+          CallGoesAsStartingModel(sonnet, rules: rules),
+          addressedTo: addressed,
+        ),
         Allow.toCallTheModel(
           CallGoesAsChoice.of(
             allowedChoice,
             decision: choiceDecision,
             rules: rules,
           ),
+          addressedTo: addressed,
           reliedOn: [choiceDecision],
         ),
         Allow.toCallTheModel(
@@ -274,6 +322,7 @@ void main() {
             withdrawn: choiceDecision,
             rules: rules,
           ),
+          addressedTo: addressed,
         ),
       ]) {
         final d = decided(reach, decision);
@@ -319,7 +368,12 @@ void main() {
       written(
         decided(
           reaches.last,
-          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
+          Allow.toReplyTo(
+            ownWhatsApp,
+            asSignIn: hart,
+            addressedTo: addressed,
+            by: byRow,
+          ),
         ),
       ),
     );
@@ -334,22 +388,36 @@ void main() {
 
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
-    Object? reachOf(Reach r) =>
-        throughText(written(decided(r, Allow.withNoWebRequests(by: byRow))))
-            .asUncheckedMap()['reach'];
+    Object? reachOf(Reach r) => throughText(
+      written(
+        decided(r, Allow.withNoWebRequests(addressedTo: addressed, by: byRow)),
+      ),
+    ).asUncheckedMap()['reach'];
     expect(reachOf(reaches[0]), {'program': 'read', 'input': 'a.dart'});
     expect(reachOf(reaches[5]), {
       'program': 'read-bytes',
       'input': 'report.docx',
     });
     expect(
-      readBack(written(decided(reaches[5], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[5],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<Reads>().having((r) => r.as, 'as', ReadsAs.bytes),
     );
     expect(
-      readBack(written(decided(reaches[6], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[6],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<FetchesFromWeb>()
           .having((r) => r.path.value, 'path', '/v1.0/drives/d/items/i/content')
           .having((r) => r.signIn, 'signIn', hart)
@@ -363,7 +431,12 @@ void main() {
       ),
     );
     final back = readBack(
-      written(decided(reaches[3], Allow.withNoWebRequests(by: byRow))),
+      written(
+        decided(
+          reaches[3],
+          Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        ),
+      ),
     );
     expect(
       back.reach,
@@ -381,8 +454,14 @@ void main() {
           ),
     );
     expect(
-      readBack(written(decided(reaches[4], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[4],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<CallsTheModel>().having(
         (r) => r.call.request,
         'request',
@@ -395,7 +474,12 @@ void main() {
       'it had before prefixes existed', () {
     expect(
       throughText(
-        written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+        written(
+          decided(
+            reaches[0],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
       ).asUncheckedMap()['decision'],
       {
         'allow': true,
@@ -408,7 +492,12 @@ void main() {
 
   test('an allow no rule governs writes no by, and reads back as null', () {
     final json = throughText(
-      written(decided(reaches[0], const Allow.withNoWebRequests(by: null))),
+      written(
+        decided(
+          reaches[0],
+          Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        ),
+      ),
     ).asUncheckedMap();
     expect(json['decision'], {'allow': true});
     expect(byOf(readBack(json).decision), isNull);
@@ -436,13 +525,17 @@ void main() {
               decision: choiceDecision,
               rules: rules,
             ),
+            addressedTo: addressed,
           ),
         ),
         (settings: opus, effort: Effort.high, by: byRow),
       );
       expect(
         asWent(
-          Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+          Allow.toCallTheModel(
+            CallGoesAsStartingModel(sonnet, rules: rules),
+            addressedTo: addressed,
+          ),
         ),
         (
           settings: sonnet,
@@ -458,6 +551,7 @@ void main() {
               withdrawn: choiceDecision,
               rules: rules,
             ),
+            addressedTo: addressed,
           ),
         ),
         (
@@ -475,7 +569,10 @@ void main() {
         written(
           decided(
             reaches[4],
-            Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+            Allow.toCallTheModel(
+              CallGoesAsStartingModel(sonnet, rules: rules),
+              addressedTo: addressed,
+            ),
           ),
         ),
       ).asUncheckedMap()['decision'],
@@ -725,7 +822,12 @@ void main() {
 
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
-      written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+      written(
+        decided(
+          reaches[0],
+          Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        ),
+      ),
     ).asUncheckedMap();
     String? whyNot(String key, Object? value) {
       try {
@@ -745,9 +847,8 @@ void main() {
       ('place', [3, 0, -1], 'decided.place: not a place'),
       // As 0.14 wrote a place.
       ('place', [3, 1], 'decided.place: not a place'),
-      ('proposed', 'x', 'decided.proposed: not an entry id'),
-      // As 0.13 wrote a decision made in the airlock service's own process.
-      ('proposed', null, 'decided.proposed: not an entry id'),
+      // The proposal is the entry's parent line, never a key.
+      ('proposed', proposed.hex, 'decided: unexpected (proposed)'),
       ('reach', {'program': 'delete', 'input': 'a'}, 'decided.reach.program'),
       ('reach', {'program': 'read', 'input': 42}, 'decided.reach.input'),
       ('reach', 'read a.dart', 'decided.reach'),

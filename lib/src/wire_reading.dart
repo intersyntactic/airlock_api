@@ -35,23 +35,38 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
       _ => throw FormatException('$field: not a list'),
     };
 
-/// [json] as the decision on [reach], the reach recorded beside it.
-Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
-  field,
-  () {
-    final reliedOn = [
-      for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
-        EntryId.parse(hex) ??
-            (throw FormatException('$field.reliedOn[$i]: not an entry id')),
-    ];
-    if (!json.boolean('allow')) {
+/// [json] as the decision on [reach], the reach recorded beside it, under
+/// [head], the lines the logbook read before it: an allow is addressed by
+/// an [AllowHead] and a deny has none, and either without its own is
+/// refused.
+Decision _decisionFromJson(
+  JsonObject json,
+  Reach reach,
+  DecisionHead head,
+  String field,
+) => _at(field, () {
+  final reliedOn = [
+    for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
+      EntryId.parse(hex) ??
+          (throw FormatException('$field.reliedOn[$i]: not an entry id')),
+  ];
+  final AllowHead addressedTo;
+  switch ((json.boolean('allow'), head)) {
+    case (false, DenyHead()):
       _exactly(field, json, const {'allow', 'why', 'reliedOn'});
       _noNulls(field, json);
       return Deny(
         _denialFromJson(json.raw('why'), '$field.why'),
         reliedOn: reliedOn,
       );
-    }
+    case (false, AllowHead()):
+      throw FormatException('$field: a deny under a pool line');
+    case (true, DenyHead()):
+      throw FormatException('$field: an allow with no pool line');
+    case (true, final AllowHead allowHead):
+      addressedTo = allowHead;
+  }
+  {
     _exactly(field, json, const {
       'allow',
       'by',
@@ -69,6 +84,7 @@ Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
       }
       return Allow.toCallTheModel(
         _callSettingsFromJson(call, '$field.grantedCall'),
+        addressedTo: addressedTo,
         reliedOn: reliedOn,
       );
     }
@@ -93,10 +109,15 @@ Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
         ),
       };
       if (redirects == null) {
-        return Allow.withNoWebRequests(by: allowedBy, reliedOn: reliedOn);
+        return Allow.withNoWebRequests(
+          addressedTo: addressedTo,
+          by: allowedBy,
+          reliedOn: reliedOn,
+        );
       }
       return Allow._web(
         _grantedWebFromJson(reach, redirects, '$field.grantedRedirects'),
+        addressedTo: addressedTo,
         by: allowedBy,
         reliedOn: reliedOn,
       );
@@ -117,10 +138,11 @@ Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
         AllowedByPerson() ||
         null => throw FormatException('$field.by: a reply is allowed by a row'),
       },
+      addressedTo: addressedTo,
       reliedOn: reliedOn,
     );
-  },
-);
+  }
+});
 
 /// [rules], recorded one per request of [reach] in order, bound to those
 /// requests. Throws a [FormatException] naming [field] when [reach] makes

@@ -62,23 +62,29 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
 Allow _allowing(Reach reach) => switch (reach) {
   CallsTheModel() => Allow.toCallTheModel(
     CallGoesAsStartingModel(sonnet, rules: rules),
+    addressedTo: addressed,
   ),
   RepliesToOwnConversation() => Allow.toReplyTo(
     ownWhatsApp,
     asSignIn: hart,
+    addressedTo: addressed,
     by: byRow,
   ),
   MakesWebRequests() => Allow.toMakeWebRequests(
     reach,
+    addressedTo: addressed,
     by: null,
     ruleFor: (_) => const FollowsNoRedirect(),
   )!,
   FetchesFromWeb() => Allow.toFetch(
     reach,
+    addressedTo: addressed,
     by: null,
     rule: const FollowsNoRedirect(),
   )!,
-  Reads() || Writes() || Starts() => const Allow.withNoWebRequests(by: null),
+  Reads() ||
+  Writes() ||
+  Starts() => Allow.withNoWebRequests(addressedTo: addressed, by: null),
 };
 
 /// One input for every program, and the method that carries it out.
