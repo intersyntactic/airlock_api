@@ -35,6 +35,15 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   endpoint and sign-in it posts to, so a driver can't send either without
   one. An `Allow` that holds none answers `NothingRan` without reaching
   the driver.
+- `MayHaveRunBefore(target, previous:)`, a new `DenialReason`: an earlier
+  action that changed `target` stopped partway, in the outcome `previous`,
+  so nothing may change `target` again on that trajectory without a
+  person. `target` is a sealed `WhatAnActionChanges`: `ChangesAtOrigin`,
+  `ChangesThroughProgram` or `ChangesFileAt` (compared by path text).
+  `WhatAnActionChanges.of(reach)` says what a reach changes: nothing for a
+  read, a model call or a reply. On the wire it is
+  `{"mayHaveRunBefore": {"target": {"origin" | "program" | "file": ...},
+  "previous": <id>}}`.
 - `MakeWebRequests`' input and the `MakesWebRequests` reach hold
   `ChangingRequests`: never empty and never a GET, made by
   `ChangingRequests.of`, which returns null otherwise.

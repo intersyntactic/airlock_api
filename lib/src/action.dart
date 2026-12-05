@@ -1008,6 +1008,95 @@ final class RefusedByRules extends DenialReason {
   final String why;
 }
 
+/// An earlier action on the trajectory that changed [target] stopped
+/// partway, in the outcome written as [previous], so it may have changed
+/// [target] already. Nothing else may change [target] on this trajectory
+/// until a person allows it.
+final class MayHaveRunBefore extends DenialReason {
+  const MayHaveRunBefore(this.target, {required this.previous});
+
+  final WhatAnActionChanges target;
+
+  /// The outcome that stopped partway.
+  final EntryId previous;
+
+  @override
+  String get why =>
+      'an earlier action on $target may have run partway, so a person must '
+      'allow this one';
+}
+
+/// What an action changes outside the station: what a trajectory may not
+/// change again without a person once an action on it stopped partway.
+sealed class WhatAnActionChanges {
+  const WhatAnActionChanges();
+
+  /// What [reach] changes. A read and a model call change nothing. A reply
+  /// is left out: whether a partly posted reply stops further replies is
+  /// not decided.
+  static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
+    Reads() || CallsTheModel() || RepliesToOwnConversation() => const {},
+    Writes(:final file) => {ChangesFileAt(file.path)},
+    Starts(:final program) => {ChangesThroughProgram(program)},
+    MakesWebRequests(:final requests) => {
+      for (final request in requests) ChangesAtOrigin(request.origin),
+    },
+    FetchesFromWeb(:final fetch) => {ChangesAtOrigin(fetch.origin)},
+  };
+}
+
+/// Anything sent to [origin]: a GET is not assumed safe to repeat.
+final class ChangesAtOrigin extends WhatAnActionChanges {
+  const ChangesAtOrigin(this.origin);
+
+  final Origin origin;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesAtOrigin && other.origin == origin;
+
+  @override
+  int get hashCode => origin.hashCode;
+
+  @override
+  String toString() => origin.value.toString();
+}
+
+/// Whatever starting [program] changes.
+final class ChangesThroughProgram extends WhatAnActionChanges {
+  const ChangesThroughProgram(this.program);
+
+  final ProgramName program;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesThroughProgram && other.program == program;
+
+  @override
+  int get hashCode => program.hashCode;
+
+  @override
+  String toString() => program.value;
+}
+
+/// The file at [path], compared by its text: a link to it under another
+/// path is another target.
+final class ChangesFileAt extends WhatAnActionChanges {
+  const ChangesFileAt(this.path);
+
+  final RelativePath path;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChangesFileAt && other.path == path;
+
+  @override
+  int get hashCode => path.hashCode;
+
+  @override
+  String toString() => path.value;
+}
+
 /// The person refused it, or stopped the trajectory.
 final class RefusedByPerson extends DenialReason {
   const RefusedByPerson(this.why);

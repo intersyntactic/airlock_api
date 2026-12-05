@@ -73,6 +73,13 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
 )!;
 
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
+
+/// One of each case of [WhatAnActionChanges].
+final changedTargets = <WhatAnActionChanges>[
+  ChangesAtOrigin(teams),
+  ChangesThroughProgram(ProgramName.parse('dart')!),
+  ChangesFileAt(RelativePath('a.dart')),
+];
 final everyoneSonnet = RuleName.parse('everyone-sonnet')!;
 final opus = ModelAndSignIn(
   signIn: ModelSignInName.parse('nick-claude-team')!,
@@ -248,6 +255,8 @@ void main() {
         ),
         const Deny(NoRulesEntry()),
         Deny(UnreadableRules(entry: rules)),
+        for (final target in changedTargets)
+          Deny(MayHaveRunBefore(target, previous: lease)),
         Allow.toReplyTo(ownSlack, asSignIn: hart, by: byRow),
         Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
         Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
@@ -485,6 +494,65 @@ void main() {
     );
   });
 
+  test('what each reach changes: nothing for a read, a model call or a '
+      'reply; its origins, program or file otherwise', () {
+    expect(
+      [for (final reach in reaches) WhatAnActionChanges.of(reach)],
+      [
+        <WhatAnActionChanges>{},
+        {ChangesFileAt(RelativePath('a.dart'))},
+        {ChangesThroughProgram(ProgramName.parse('dart')!)},
+        {ChangesAtOrigin(teams)},
+        <WhatAnActionChanges>{},
+        <WhatAnActionChanges>{},
+        {ChangesAtOrigin(Origin.parse('https://graph.microsoft.com')!)},
+        <WhatAnActionChanges>{},
+      ],
+    );
+  });
+
+  test(
+    'a malformed may-have-run-before target is refused, naming the part',
+    () {
+      String? whyNot(Object? target) {
+        try {
+          readBack({
+            ...throughText(
+              written(
+                decided(
+                  reaches[0],
+                  Deny(MayHaveRunBefore(changedTargets[0], previous: lease)),
+                ),
+              ),
+            ).asUncheckedMap(),
+            'decision': {
+              'allow': false,
+              'why': {
+                'mayHaveRunBefore': {'target': target, 'previous': lease.hex},
+              },
+            },
+          });
+          return null;
+        } on FormatException catch (e) {
+          return e.message;
+        }
+      }
+
+      const at = 'decided.decision.why.mayHaveRunBefore.target';
+      expect(whyNot({'file': 'a.dart'}), isNull);
+      for (final (target, said) in [
+        ({'room': 'a'}, '$at: not a case: room'),
+        ({'file': 'a.dart', 'program': 'dart'}, '$at: not one case'),
+        ({'program': 42}, '$at.program: not a string'),
+        ({'program': 'not a program'}, '$at.program: not a program'),
+        ({'origin': 'ftp://x'}, '$at.origin'),
+        ('file', '$at: not a case: file'),
+      ]) {
+        expect(whyNot(target), startsWith(said), reason: '$target');
+      }
+    },
+  );
+
   test('a denial reads back to its reason and the words the model is told', () {
     for (final (reason, words) in [
       (NoRowCovers(rules: rules), 'no rule covers it'),
@@ -493,6 +561,11 @@ void main() {
         'rule everyone-sonnet no longer covers it',
       ),
       (const NoRulesEntry(), 'no rules for this trajectory yet'),
+      (
+        MayHaveRunBefore(changedTargets[0], previous: lease),
+        'an earlier action on https://smba.trafficmanager.net may have run '
+            'partway, so a person must allow this one',
+      ),
       (const RefusedByPerson('stopped'), 'stopped'),
     ]) {
       final back = readBack(written(decided(reaches[0], Deny(reason))));
