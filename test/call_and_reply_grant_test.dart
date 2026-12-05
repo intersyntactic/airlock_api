@@ -19,7 +19,7 @@ final class _RecordsGrants implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<ModelReply>>? askTheModel(
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     CallSettingsGranted granted,
   ) {
     calls.add(granted);
@@ -58,9 +58,7 @@ final class _RecordsGrants implements CarriesOutEachProgram {
 }
 
 void main() {
-  final call = ModelCallNamingRequestEntry(
-    request: fixtureEntryId('a model request'),
-  );
+  final call = ModelRequestEntryId(request: fixtureEntryId('a model request'));
   final content = ReplyContent(text: ReplyText.parse('done')!);
   final asStartingModel = CallGoesAsStartingModel(sonnet, rules: rules);
   final toReply = Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow);

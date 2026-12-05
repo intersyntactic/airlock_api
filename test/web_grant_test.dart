@@ -45,7 +45,7 @@ final class _RecordsWebRequests implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<ModelReply>>? askTheModel(
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     CallSettingsGranted granted,
   ) => null;
 

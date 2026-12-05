@@ -246,7 +246,7 @@ abstract interface class CarriesOutEachProgram {
   /// [call] sent as the sign-in, model and effort [granted] names: the
   /// call names none of them.
   Future<Outcome<ModelReply>>? askTheModel(
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     CallSettingsGranted granted,
   );
 
@@ -563,20 +563,19 @@ final class WebFetch {
 /// missing, on another chain, or not joining to its hash refuses the call
 /// before the driver is reached. The whole [ModelReply] is the outcome,
 /// written once.
-final class AskTheModel
-    extends Program<ModelCallNamingRequestEntry, ModelReply> {
+final class AskTheModel extends Program<ModelRequestEntryId, ModelReply> {
   const AskTheModel();
 
   @override
   String get name => 'model';
 
   @override
-  Reach reachOf(ModelCallNamingRequestEntry call) => CallsTheModel(call);
+  Reach reachOf(ModelRequestEntryId call) => CallsTheModel(call);
 
   @override
   Future<Outcome<ModelReply>>? carriedOutBy(
     CarriesOutEachProgram by,
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     Allow allowed,
   ) => switch (allowed.grantedCall) {
     final granted? => by.askTheModel(call, granted),
@@ -584,7 +583,7 @@ final class AskTheModel
   };
 
   @override
-  _Wire<ModelCallNamingRequestEntry, ModelReply> get _wire => const _Wire(
+  _Wire<ModelRequestEntryId, ModelReply> get _wire => const _Wire(
     {'program': 'model'},
     inputToJson: _modelCallToJson,
     inputFromJson: _modelCallFromJson,
@@ -601,22 +600,22 @@ ModelReply _modelReplyFromJson(Object? json, String field) =>
 /// A model call a loop proposes: the [ModelRequestFromPieces] entry,
 /// written on its trajectory's chain before this, that holds exactly what
 /// is sent. What it goes out as is the airlock's to grant.
-final class ModelCallNamingRequestEntry {
-  const ModelCallNamingRequestEntry({required this.request});
+final class ModelRequestEntryId {
+  const ModelRequestEntryId({required this.request});
 
   /// The [ModelRequestFromPieces] entry.
   final EntryId request;
 }
 
-Object? _modelCallToJson(ModelCallNamingRequestEntry call) => {
+Object? _modelCallToJson(ModelRequestEntryId call) => {
   'request': call.request.hex,
 };
 
-ModelCallNamingRequestEntry _modelCallFromJson(Object? input, String field) {
+ModelRequestEntryId _modelCallFromJson(Object? input, String field) {
   final json = _object(field, input);
   return _at(field, () {
     _exactly(field, json, const {'request'});
-    return ModelCallNamingRequestEntry(
+    return ModelRequestEntryId(
       request:
           EntryId.parse(json.string('request')) ??
           (throw FormatException('$field.request: not an entry id')),
@@ -711,7 +710,7 @@ final class RepliesToOwnConversation extends Reach {
 final class CallsTheModel extends Reach {
   const CallsTheModel(this.call);
 
-  final ModelCallNamingRequestEntry call;
+  final ModelRequestEntryId call;
 }
 
 /// What the airlock decided about one action.
