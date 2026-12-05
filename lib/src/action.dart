@@ -6,7 +6,14 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_logbook_format/is_logbook_format.dart'
-    show AllowHead, DecisionBody, DecisionHead, DenyHead, DriverPoolName;
+    show
+        AllowHead,
+        DecisionBody,
+        DecisionHead,
+        DenyHead,
+        DriverPoolHeadedBody,
+        DriverPoolName,
+        Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';

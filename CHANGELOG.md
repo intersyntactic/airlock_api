@@ -8,7 +8,7 @@ is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.4.2 (was
 is_model_vocabulary ^0.6.0, is_program_request_vocabulary ^0.3.0,
 is_file_request_vocabulary ^0.5.0, is_relative_path_vocabulary ^0.2.1,
 is_shapes ^0.7.1 and is_sign_in_vocabulary ^0.1.3. New:
-is_logbook_format ^0.2.3 and is_pool_user_vocabulary ^0.2.0.
+is_logbook_format ^0.3.0 and is_pool_user_vocabulary ^0.2.0.
 
 The airlock dispatches through the logbook (step A, its types):
 
@@ -35,7 +35,10 @@ The airlock dispatches through the logbook (step A, its types):
   airlock ends an allow no driver took, as `NothingRan` with that text.
 - A pool's liveness: `DriverPoolServing` (sealed: `PoolServing`, and
   `ProgramPoolServing` with a suit's installed programs) and
-  `DriverPoolStopped`, each the JSON after its entry's pool line.
+  `DriverPoolStopped`, each written by `toEntryBody` as
+  is_logbook_format's `DriverPoolHeadedBody` (the pool line, the only
+  place the pool is written) and one line of JSON, and read by
+  `fromEntryBody`.
   `UnitRun` is systemd's `INVOCATION_ID`; `ServiceResult` is a known
   systemd result or an unrecognised one kept as given. `programPoolOf`,
   `suitOfProgramPool` and `filePoolOf` name a suit's pools in one place.

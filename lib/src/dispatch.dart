@@ -157,8 +157,23 @@ DriverPoolName filePoolOf(Suit suit) => DriverPoolName.parse(
 sealed class DriverPoolServing {
   const DriverPoolServing();
 
-  /// The kind of its logbook entry.
-  static const kind = 'driver-pool-serving';
+  /// The kind of its logbook entry, as is_logbook_format names it.
+  static String get kind => Kind.driverPoolServing.name;
+
+  /// This serving as its logbook entry's body: is_logbook_format's pool
+  /// line, the only place the pool is written, then one line of [toJson].
+  Uint8List toEntryBody() => _poolHeadedBody(pool, toJson());
+
+  /// [body] read back as [toEntryBody] wrote it; throws a
+  /// [FormatException] naming the part when it has no pool line, isn't
+  /// exactly one line of JSON after it, or [fromJson] refuses that JSON.
+  static DriverPoolServing fromEntryBody(
+    Uint8List body, [
+    String field = 'serving',
+  ]) {
+    final (pool, json) = _readPoolHeadedBody(body, field);
+    return fromJson(pool, json, field);
+  }
 
   /// The pool this run serves.
   DriverPoolName get pool;
@@ -262,8 +277,22 @@ final class DriverPoolStopped {
     required this.result,
   });
 
-  /// The kind of its logbook entry.
-  static const kind = 'driver-pool-stopped';
+  /// The kind of its logbook entry, as is_logbook_format names it.
+  static String get kind => Kind.driverPoolStopped.name;
+
+  /// This stop as its logbook entry's body, as
+  /// [DriverPoolServing.toEntryBody] writes one.
+  Uint8List toEntryBody() => _poolHeadedBody(pool, toJson());
+
+  /// [body] read back as [toEntryBody] wrote it, as
+  /// [DriverPoolServing.fromEntryBody] reads one.
+  static DriverPoolStopped fromEntryBody(
+    Uint8List body, [
+    String field = 'stopped',
+  ]) {
+    final (pool, json) = _readPoolHeadedBody(body, field);
+    return fromJson(pool, json, field);
+  }
 
   final DriverPoolName pool;
   final UnitRun run;
@@ -290,6 +319,23 @@ final class DriverPoolStopped {
           )),
     );
   });
+}
+
+/// [json] after [pool]'s line, written by is_logbook_format.
+Uint8List _poolHeadedBody(DriverPoolName pool, JsonObject json) =>
+    DriverPoolHeadedBody(pool, utf8.encode('${jsonEncode(json)}\n')).encode();
+
+/// [body]'s pool, read by is_logbook_format, and the one line of JSON after
+/// it.
+(DriverPoolName, JsonObject) _readPoolHeadedBody(Uint8List body, String field) {
+  final headed =
+      DriverPoolHeadedBody.parse(body) ??
+      (throw FormatException('$field: no pool line'));
+  final text = utf8.decode(headed.rest);
+  if (!text.endsWith('\n') || text.indexOf('\n') != text.length - 1) {
+    throw FormatException('$field: not one line of JSON after the pool line');
+  }
+  return (headed.pool, JsonObject.decode(text.substring(0, text.length - 1)));
 }
 
 UnitRun _runFromJson(JsonObject json, String field) =>

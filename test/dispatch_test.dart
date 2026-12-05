@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
@@ -75,6 +76,54 @@ void main() {
       ).toJson().containsKey('suit'),
       isFalse,
     );
+  });
+
+  test("serving and stopped are written as is_logbook_format's pool line, "
+      'then one line of JSON, and read back the same way', () {
+    final git = ProgramName.parse('git')!;
+    final serving = ProgramPoolServing(
+      suit: suit3,
+      run: run,
+      installedPrograms: {git},
+    );
+    final body = serving.toEntryBody();
+    expect(
+      utf8.decode(body),
+      'pool program-driver-suit-3\n'
+      '{"run":"${run.id}","installedPrograms":["git"]}\n',
+    );
+    final back = DriverPoolServing.fromEntryBody(
+      body,
+    ) as ProgramPoolServing; // cast-ok: written as one
+    expect((back.suit.name, back.run), ('suit-3', run));
+
+    final stopped = DriverPoolStopped(
+      pool: webPool,
+      run: run,
+      result: ServiceResult.parse('success')!,
+    );
+    final stoppedBack = DriverPoolStopped.fromEntryBody(stopped.toEntryBody());
+    expect((stoppedBack.pool, stoppedBack.run), (webPool, run));
+    expect(DriverPoolServing.kind, 'driver-pool-serving');
+    expect(DriverPoolStopped.kind, 'driver-pool-stopped');
+
+    for (final (why, bad) in [
+      ('no pool line', '{"run":"${run.id}"}\n'),
+      ('two lines', 'pool web-driver\n{"run":"${run.id}"}\n{}\n'),
+      ('no newline', 'pool web-driver\n{"run":"${run.id}"}'),
+      (
+        'programs under a pool no suit has',
+        'pool web-driver\n{"run":"${run.id}","installedPrograms":[]}\n',
+      ),
+    ]) {
+      expect(
+        () => DriverPoolServing.fromEntryBody(
+          Uint8List.fromList(utf8.encode(bad)),
+        ),
+        throwsFormatException,
+        reason: why,
+      );
+    }
   });
 
   test('serving is read strictly, naming the part', () {
