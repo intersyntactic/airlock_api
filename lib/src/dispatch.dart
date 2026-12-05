@@ -34,6 +34,16 @@ final class UnitRun {
   static UnitRun? parse(String id) =>
       _hex32.hasMatch(id) ? UnitRun._(id) : null;
 
+  /// This process's run, read from [environment]'s `INVOCATION_ID`, which
+  /// the caller passes, such as `Platform.environment`; null when it is
+  /// absent or malformed, as when not started by systemd. A driver that
+  /// gets null doesn't start.
+  static UnitRun? fromEnvironment(Map<String, String> environment) =>
+      switch (environment['INVOCATION_ID']) {
+        final id? => parse(id),
+        null => null,
+      };
+
   @override
   bool operator ==(Object other) => other is UnitRun && other.id == id;
 
@@ -41,8 +51,32 @@ final class UnitRun {
   int get hashCode => id.hashCode;
 }
 
-/// How a driver unit's run ended, as systemd's `$SERVICE_RESULT` says it.
-enum ServiceResult {
+/// How a driver unit's run ended, as systemd's `$SERVICE_RESULT` says it:
+/// one systemd documents, or one it added after this list, kept as given,
+/// so a stopped entry always reads and always ends its run.
+sealed class ServiceResult {
+  const ServiceResult();
+
+  /// As systemd writes it.
+  String get wire;
+
+  static final _words = RegExp(r'^[a-z]+(-[a-z]+)*$');
+
+  /// [wire] as a result: a [KnownServiceResult] when systemd documents it,
+  /// an [UnrecognisedServiceResult] for any other lowercase words joined
+  /// by hyphens, and null for anything else.
+  static ServiceResult? parse(String wire) => switch (SystemdServiceResult
+      .values
+      .where((r) => r.wire == wire)
+      .firstOrNull) {
+    final known? => KnownServiceResult(known),
+    null when _words.hasMatch(wire) => UnrecognisedServiceResult._(wire),
+    null => null,
+  };
+}
+
+/// The results systemd documents for `$SERVICE_RESULT`.
+enum SystemdServiceResult {
   success('success'),
   protocol('protocol'),
   timeout('timeout'),
@@ -54,50 +88,173 @@ enum ServiceResult {
   resources('resources'),
   oomKill('oom-kill');
 
-  const ServiceResult(this.wire);
+  const SystemdServiceResult(this.wire);
 
   final String wire;
-
-  /// [wire] as a result; null for one systemd doesn't write.
-  static ServiceResult? parse(String wire) =>
-      values.where((r) => r.wire == wire).firstOrNull;
 }
 
-/// A run of a driver in [pool] started serving: written by the driver as
-/// it starts, before it subscribes. The pool is serving from this entry
-/// until a [DriverPoolStopped] with the same [run], and a serving entry
-/// with a new run ends any earlier run of that pool left without one, as
-/// after a power loss. The airlock denies at once an action whose pool has
-/// no run serving.
-final class DriverPoolServing {
-  const DriverPoolServing({required this.pool, required this.run});
+/// A result systemd documents.
+final class KnownServiceResult extends ServiceResult {
+  const KnownServiceResult(this.result);
+
+  final SystemdServiceResult result;
+
+  @override
+  String get wire => result.wire;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KnownServiceResult && other.result == result;
+
+  @override
+  int get hashCode => result.hashCode;
+}
+
+/// A result this list doesn't know, kept as systemd wrote it.
+final class UnrecognisedServiceResult extends ServiceResult {
+  const UnrecognisedServiceResult._(this.wire);
+
+  @override
+  final String wire;
+
+  @override
+  bool operator ==(Object other) =>
+      other is UnrecognisedServiceResult && other.wire == wire;
+
+  @override
+  int get hashCode => wire.hashCode;
+}
+
+/// The driver pool that serves [suit]'s programs: the one pool its
+/// program driver belongs to, as the sender table's `driver:` line names
+/// it. The airlock addresses a program action from the proposal's suit
+/// through this, never from an entry a driver wrote.
+DriverPoolName programPoolOf(Suit suit) => DriverPoolName.parse(
+  '$_programPool${suit.name}',
+)!; // a suit's name is a pool name's letters
+
+/// The suit whose program pool [pool] is, by [programPoolOf] read back;
+/// null when [pool] is no suit's program pool.
+Suit? suitOfProgramPool(DriverPoolName pool) =>
+    pool.name.startsWith(_programPool)
+    ? Suit.parse(pool.name.substring(_programPool.length))
+    : null;
+
+const _programPool = 'program-driver-';
+
+/// The driver pool that serves [suit]'s files, as [programPoolOf] serves
+/// its programs.
+DriverPoolName filePoolOf(Suit suit) => DriverPoolName.parse(
+  'file-driver-${suit.name}',
+)!; // a suit's name is a pool name's letters
+
+/// A run of a driver started serving: written by the driver once its own
+/// start checks pass, then it subscribes. Its pool is serving from this
+/// entry until a [DriverPoolStopped] with the same [run], and a serving
+/// entry with a new run ends any earlier run of that pool left without
+/// one, as after a power loss. The airlock denies at once an action whose
+/// pool has no run serving.
+sealed class DriverPoolServing {
+  const DriverPoolServing();
 
   /// The kind of its logbook entry.
   static const kind = 'driver-pool-serving';
 
-  final DriverPoolName pool;
-  final UnitRun run;
+  /// The pool this run serves.
+  DriverPoolName get pool;
 
-  JsonObject toJson() => JsonObject.of({'pool': pool.name, 'run': run.id});
+  /// This run of the driver's unit.
+  UnitRun get run;
 
-  /// [json] read back, strictly: a key it does not know, or a part that
-  /// is not what it names, throws a [FormatException] naming the part.
+  /// The JSON after the entry's pool line, which is is_logbook_format's and
+  /// the only place the pool is written.
+  JsonObject toJson();
+
+  /// [json], the JSON after an entry's pool line naming [pool], read back
+  /// strictly: a [ProgramPoolServing] when it lists installed programs,
+  /// whose suit is read from [pool], and [PoolServing] otherwise. A key the
+  /// case does not know, a part that is not what it names, or installed
+  /// programs under a pool that is no suit's program pool throws a
+  /// [FormatException] naming the part.
   static DriverPoolServing fromJson(
+    DriverPoolName pool,
     JsonObject json, [
     String field = 'serving',
   ]) => _at(field, () {
-    _exactly(field, json, const {'pool', 'run'});
-    return DriverPoolServing(
-      pool: _poolFromJson(json, field),
+    if (json.raw('installedPrograms') == null) {
+      _exactly(field, json, const {'run'});
+      return PoolServing(pool: pool, run: _runFromJson(json, field));
+    }
+    _exactly(field, json, const {'run', 'installedPrograms'});
+    return ProgramPoolServing(
+      suit:
+          suitOfProgramPool(pool) ??
+          (throw FormatException(
+            '$field: lists installed programs under $pool, no suit\'s '
+            'program pool',
+          )),
       run: _runFromJson(json, field),
+      installedPrograms: {
+        for (final (i, name) in json.strings('installedPrograms').indexed)
+          ProgramName.parse(name) ??
+              (throw FormatException(
+                '$field.installedPrograms[$i]: not a program',
+              )),
+      },
     );
+  });
+}
+
+/// A run of any driver but a suit's program driver: its [pool], as the
+/// unit's configuration names it once for both the driver and its stop
+/// hook.
+final class PoolServing extends DriverPoolServing {
+  const PoolServing({required this.pool, required this.run});
+
+  @override
+  final DriverPoolName pool;
+
+  @override
+  final UnitRun run;
+
+  @override
+  JsonObject toJson() => JsonObject.of({'run': run.id});
+}
+
+/// A run of [suit]'s program driver, and the programs its runner has
+/// installed, which loop_launcher checks a trajectory's programs against
+/// before it starts. Its pool is [programPoolOf] [suit], written once, in
+/// the entry's pool line, which the logbook accepts only from a member of
+/// that pool, so no driver can serve as another suit's.
+final class ProgramPoolServing extends DriverPoolServing {
+  const ProgramPoolServing({
+    required this.suit,
+    required this.run,
+    required this.installedPrograms,
+  });
+
+  final Suit suit;
+
+  @override
+  final UnitRun run;
+
+  final Set<ProgramName> installedPrograms;
+
+  @override
+  DriverPoolName get pool => programPoolOf(suit);
+
+  @override
+  JsonObject toJson() => JsonObject.of({
+    'run': run.id,
+    'installedPrograms': [for (final p in installedPrograms) p.value],
   });
 }
 
 /// A run of a driver in [pool] stopped: written by the unit's stop hook,
 /// which runs as the driver's user, naming the [run] it ends and how it
 /// ended. It ends only its own run, so one that arrives late cannot end
-/// the run after it.
+/// the run after it, and one for a run the airlock never saw serving, as
+/// when the driver exits before its start checks pass, ends nothing.
 final class DriverPoolStopped {
   const DriverPoolStopped({
     required this.pool,
@@ -112,28 +269,28 @@ final class DriverPoolStopped {
   final UnitRun run;
   final ServiceResult result;
 
-  JsonObject toJson() =>
-      JsonObject.of({'pool': pool.name, 'run': run.id, 'result': result.wire});
+  /// The JSON after the entry's pool line.
+  JsonObject toJson() => JsonObject.of({'run': run.id, 'result': result.wire});
 
-  /// [json] read back, strictly, as [DriverPoolServing.fromJson] reads.
+  /// [json], the JSON after an entry's pool line naming [pool], read back
+  /// strictly, as [DriverPoolServing.fromJson] reads.
   static DriverPoolStopped fromJson(
+    DriverPoolName pool,
     JsonObject json, [
     String field = 'stopped',
   ]) => _at(field, () {
-    _exactly(field, json, const {'pool', 'run', 'result'});
+    _exactly(field, json, const {'run', 'result'});
     return DriverPoolStopped(
-      pool: _poolFromJson(json, field),
+      pool: pool,
       run: _runFromJson(json, field),
       result:
           ServiceResult.parse(json.string('result')) ??
-          (throw FormatException('$field.result: not a service result')),
+          (throw FormatException(
+            '$field.result: not lowercase words joined by hyphens',
+          )),
     );
   });
 }
-
-DriverPoolName _poolFromJson(JsonObject json, String field) =>
-    DriverPoolName.parse(json.string('pool')) ??
-    (throw FormatException('$field.pool: not a pool name'));
 
 UnitRun _runFromJson(JsonObject json, String field) =>
     UnitRun.parse(json.string('run')) ??

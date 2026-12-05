@@ -8,6 +8,7 @@ import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_logbook_format/is_logbook_format.dart'
     show AllowHead, DecisionBody, DecisionHead, DenyHead, DriverPoolName;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -254,11 +255,11 @@ abstract interface class CarriesOutEachProgram {
     CallSettingsGranted granted,
   );
 
-  /// [content] posted to [granted]'s endpoint as its sign-in: the content
-  /// names neither.
+  /// Exactly what [granted] holds, posted to its endpoint as its sign-in:
+  /// the requests or pieces drawn when the reply was decided, never the
+  /// proposal's content.
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
-    ReplyContent content,
-    ({ReplyEndpoint to, SignIn asSignIn}) granted,
+    GrantedReply granted,
   );
 }
 
@@ -513,7 +514,7 @@ final class ReplyToOwnConversation
     ReplyContent content,
     Allow allowed,
   ) => switch (allowed.grantedReply) {
-    final granted? => by.replyToOwnConversation(content, granted),
+    final granted? => by.replyToOwnConversation(granted),
     null => Future.value(
       const NothingRan('the allow grants no reply endpoint'),
     ),
@@ -856,13 +857,11 @@ final class Allow extends Decision {
   /// An allowed [RepliesToOwnConversation], granted the trajectory's own
   /// endpoint [to] to post to, as [asSignIn].
   Allow.toReplyTo(
-    ReplyEndpoint to, {
-    required SignIn asSignIn,
+    GrantedReply this.grantedReply, {
     required this.addressedTo,
     required AllowedByRow this.by,
     super.reliedOn,
   }) : grantedWeb = null,
-       grantedReply = (to: to, asSignIn: asSignIn),
        grantedCall = null;
 
   /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
@@ -881,12 +880,12 @@ final class Allow extends Decision {
   /// from the decision entry.
   final AllowHead addressedTo;
 
-  /// Where an allowed [RepliesToOwnConversation] posts and as whom: the
-  /// endpoint the docking station recorded for the trajectory, never one
-  /// the proposal names, and the sign-in the rules let a reply to it go as.
-  /// Null for every other reach, and a reply allowed without one is
-  /// refused before anything is sent.
-  final ({ReplyEndpoint to, SignIn asSignIn})? grantedReply;
+  /// What an allowed [RepliesToOwnConversation] sends, where and as whom:
+  /// drawn when it was decided, to the endpoint the docking station
+  /// recorded for the trajectory, never one the proposal names. Null for
+  /// every other reach, and a reply allowed without one is refused before
+  /// anything is sent.
+  final GrantedReply? grantedReply;
 
   /// The sign-in, model and effort an allowed [CallsTheModel] goes out as,
   /// and why: the proposal names none of them. Null for every other reach,

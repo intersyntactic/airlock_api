@@ -18,7 +18,9 @@ import 'fixtures.dart'
     show
         addressed,
         byRow,
+        conversation,
         hart,
+        replyToWhatsApp,
         idOf,
         ownWhatsApp,
         rules,
@@ -73,6 +75,29 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
     BodyFieldName.parse('channel')!: 'C123',
     BodyFieldName.parse('thread_ts')!: '1700000000.000100',
   }, textField: BodyFieldName.parse('text')!)!,
+)!;
+
+/// A reply to [ownSlack] as [hart], drawn as one piece.
+final replyToSlack = GrantedReplyWithPinnedBody.of(
+  ownSlack,
+  asSignIn: hart,
+  pieces: [ReplyText.parse('hello')!],
+)!;
+
+/// A reply under Teams' conversation, drawn as one POST.
+final replyToTeams = GrantedReplyUnderWebAddress.of(
+  RepliesUnderWebAddress(
+    AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/c/')!),
+  ),
+  asSignIn: hart,
+  drawn: [
+    ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: conversation,
+      body: RequestBody('{"type":"message"}', ContentType.json),
+    ),
+  ],
 )!;
 
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
@@ -291,18 +316,9 @@ void main() {
         Deny(UnreadableRules(entry: rules)),
         for (final target in changedTargets)
           Deny(MayHaveRunBefore(target, previous: lease)),
-        Allow.toReplyTo(
-          ownSlack,
-          asSignIn: hart,
-          addressedTo: addressed,
-          by: byRow,
-        ),
-        Allow.toReplyTo(
-          ownWhatsApp,
-          asSignIn: hart,
-          addressedTo: addressed,
-          by: byRow,
-        ),
+        Allow.toReplyTo(replyToSlack, addressedTo: addressed, by: byRow),
+        Allow.toReplyTo(replyToTeams, addressedTo: addressed, by: byRow),
+        Allow.toReplyTo(replyToWhatsApp, addressedTo: addressed, by: byRow),
         Allow.toCallTheModel(
           CallGoesAsStartingModel(sonnet, rules: rules),
           addressedTo: addressed,
@@ -350,10 +366,12 @@ void main() {
             ],
             reason: why,
           );
+          // Its contents are compared by the bytes written, below.
           expect(
             (back.decision as Allow) // cast-ok: same type checked above
-                .grantedReply,
-            decision.grantedReply,
+                .grantedReply
+                .runtimeType,
+            decision.grantedReply.runtimeType,
             reason: why,
           );
         }
@@ -368,21 +386,98 @@ void main() {
       written(
         decided(
           reaches.last,
-          Allow.toReplyTo(
-            ownWhatsApp,
-            asSignIn: hart,
-            addressedTo: addressed,
-            by: byRow,
-          ),
+          Allow.toReplyTo(replyToWhatsApp, addressedTo: addressed, by: byRow),
         ),
       ),
     );
+    final granted =
+        (back.decision as Allow) // cast-ok: an allow was written
+                .grantedReply!
+            as GrantedReplyThroughDriver; // cast-ok: written as one
+    expect((granted.to, granted.asSignIn), (ownWhatsApp, hart));
+    expect([for (final p in granted.pieces) p.value], ['done']);
+  });
+
+  test('a reply sends exactly the requests built from what its writer drew, '
+      'rebuilt the same way when read back', () {
+    List<(String, String, String?, String?)> sent(GrantedReply? g) => [
+      for (final r in switch (g) {
+        GrantedReplyUnderWebAddress(:final requests) ||
+        GrantedReplyWithPinnedBody(:final requests) => requests,
+        _ => <GrantedRequest>[],
+      })
+        (
+          '${r.proposed.origin}${r.proposed.path}',
+          r.proposed.method.name,
+          r.proposed.signIn?.name,
+          r.proposed.body?.text,
+        ),
+    ];
+    for (final granted in [replyToSlack, replyToTeams]) {
+      final back = readBack(
+        written(
+          decided(
+            reaches.last,
+            Allow.toReplyTo(granted, addressedTo: addressed, by: byRow),
+          ),
+        ),
+      );
+      expect(
+        sent(
+          (back.decision as Allow).grantedReply,
+        ), // cast-ok: an allow was written
+        sent(granted),
+      );
+    }
+    expect(sent(replyToSlack), [
+      (
+        'https://slack.com/api/chat.postMessage',
+        'post',
+        'hart-bot',
+        '{"channel":"C123","thread_ts":"1700000000.000100","text":"hello"}',
+      ),
+    ]);
+    expect(sent(replyToTeams).single.$3, 'hart-bot');
+  });
+
+  test("a reply's grant refuses what its endpoint can't send", () {
+    final teamsEndpoint = RepliesUnderWebAddress(
+      AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/c/')!),
+    );
+    final elsewhere = ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: WebPath.parse('/v3/conversations/other/activities')!,
+    );
+    final namesItsOwnSignIn = ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: WebPath.parse('/v3/conversations/c/activities')!,
+      signIn: hart,
+    );
+    for (final (why, drawn) in [
+      ('nothing drawn', <ProposedRequest>[]),
+      ('outside the prefix', [elsewhere]),
+      ('names its own sign-in', [namesItsOwnSignIn]),
+      ('a GET', [ProposedRequest.get(teams, path: conversation)]),
+    ]) {
+      expect(
+        GrantedReplyUnderWebAddress.of(
+          teamsEndpoint,
+          asSignIn: hart,
+          drawn: drawn,
+        ),
+        isNull,
+        reason: why,
+      );
+    }
     expect(
-      switch (back.decision) {
-        Allow(grantedReply: (:final to, :final asSignIn)) => (to, asSignIn),
-        Allow() || Deny() => null,
-      },
-      (ownWhatsApp, hart),
+      GrantedReplyWithPinnedBody.of(ownSlack, asSignIn: hart, pieces: []),
+      isNull,
+    );
+    expect(
+      GrantedReplyThroughDriver.of(ownWhatsApp, asSignIn: hart, pieces: []),
+      isNull,
     );
   });
 
@@ -911,6 +1006,7 @@ void main() {
           'grantedReply': {
             'to': encodeReplyEndpoint(ownSlack),
             'asSignIn': 'hart-bot',
+            'pieces': ['hello'],
           },
         },
         'decided.decision.by: a reply is allowed by a row',

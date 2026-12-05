@@ -49,6 +49,7 @@ bool _allowed(String target) {
       'is_logbook_format',
       'is_model_vocabulary',
       'is_outcome_vocabulary',
+      'is_pool_user_vocabulary',
       'is_program_request_vocabulary',
       'is_relative_path_vocabulary',
       'is_shapes',

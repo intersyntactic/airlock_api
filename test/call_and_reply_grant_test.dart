@@ -6,7 +6,6 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_shapes/testing.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
 
@@ -15,7 +14,7 @@ import 'fixtures.dart';
 /// Records the call settings and reply endpoints it is handed.
 final class _RecordsGrants implements CarriesOutEachProgram {
   final calls = <CallSettingsGranted>[];
-  final replies = <({ReplyEndpoint to, SignIn asSignIn})>[];
+  final replies = <GrantedReply>[];
 
   @override
   Future<Outcome<ModelReply>>? askTheModel(
@@ -28,8 +27,7 @@ final class _RecordsGrants implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
-    ReplyContent content,
-    ({ReplyEndpoint to, SignIn asSignIn}) granted,
+    GrantedReply granted,
   ) {
     replies.add(granted);
     return null;
@@ -62,8 +60,7 @@ void main() {
   final content = ReplyContent(text: ReplyText.parse('done')!);
   final asStartingModel = CallGoesAsStartingModel(sonnet, rules: rules);
   final toReply = Allow.toReplyTo(
-    ownWhatsApp,
-    asSignIn: hart,
+    replyToWhatsApp,
     addressedTo: addressed,
     by: byRow,
   );
@@ -81,7 +78,7 @@ void main() {
   test("a reply is handed the allow's own endpoint and sign-in", () {
     final by = _RecordsGrants();
     Program.replyToOwnConversation.carriedOutBy(by, content, toReply);
-    expect(by.replies, [(to: ownWhatsApp, asSignIn: hart)]);
+    expect(by.replies, [same(replyToWhatsApp)]);
   });
 
   final grantingNothing = Allow.withNoWebRequests(

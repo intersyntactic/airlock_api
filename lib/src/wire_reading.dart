@@ -122,16 +122,11 @@ Decision _decisionFromJson(
         reliedOn: reliedOn,
       );
     }
-    _exactly('$field.grantedReply', reply, const {'to', 'asSignIn'});
     if (redirects != null) {
       throw FormatException('$field: grants both redirect rules and a reply');
     }
     return Allow.toReplyTo(
-      decodeReplyEndpoint(reply.raw('to'), '$field.grantedReply.to'),
-      asSignIn: decodeSignIn(
-        reply.raw('asSignIn'),
-        '$field.grantedReply.asSignIn',
-      ),
+      _grantedReplyFromJson(reply, '$field.grantedReply'),
       by: switch (by) {
         final AllowedByRow row => row,
         AllowedByStartingModel() ||
@@ -143,6 +138,50 @@ Decision _decisionFromJson(
     );
   }
 });
+
+/// [json] read back as [_grantedReplyToJson] wrote it, through the `of`
+/// of its endpoint's case, so a reader builds exactly the requests the
+/// airlock decided on. Throws a [FormatException] naming the part when a
+/// key isn't its case's, or `of` refuses what was drawn.
+GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
+  final to = decodeReplyEndpoint(json.raw('to'), '$field.to');
+  final asSignIn = decodeSignIn(json.raw('asSignIn'), '$field.asSignIn');
+  List<ReplyText> pieces() => [
+    for (final (i, text) in (json.stringsOrNull('pieces') ?? []).indexed)
+      ReplyText.parse(text) ??
+          (throw FormatException('$field.pieces[$i]: not reply text')),
+  ];
+  return switch (to) {
+        RepliesUnderWebAddress() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'drawn'});
+          return GrantedReplyUnderWebAddress.of(
+            to,
+            asSignIn: asSignIn,
+            drawn: [
+              for (final (i, raw) in (json.listOrNull('drawn') ?? []).indexed)
+                decodeProposedRequest(raw, '$field.drawn[$i]'),
+            ],
+          );
+        }(),
+        RepliesWithPinnedBodyFields() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
+          return GrantedReplyWithPinnedBody.of(
+            to,
+            asSignIn: asSignIn,
+            pieces: pieces(),
+          );
+        }(),
+        RepliesThroughDriverToAddress() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
+          return GrantedReplyThroughDriver.of(
+            to,
+            asSignIn: asSignIn,
+            pieces: pieces(),
+          );
+        }(),
+      } ??
+      (throw FormatException('$field: not a reply its endpoint can be sent'));
+}
 
 /// [rules], recorded one per request of [reach] in order, bound to those
 /// requests. Throws a [FormatException] naming [field] when [reach] makes

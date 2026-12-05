@@ -4,7 +4,6 @@ import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
-import 'package:is_sign_in_vocabulary/is_sign_in_vocabulary.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -51,8 +50,7 @@ final class _RecordsWebRequests implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
-    ReplyContent content,
-    ({ReplyEndpoint to, SignIn asSignIn}) granted,
+    GrantedReply granted,
   ) => null;
 }
 

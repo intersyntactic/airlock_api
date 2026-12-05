@@ -64,11 +64,8 @@ Object? _decisionToJson(Decision decision) => {
             for (final g in grantedWeb.requests)
               encodeRedirectRule(g.redirects),
           ],
-        if (grantedReply case (:final to, :final asSignIn))
-          'grantedReply': {
-            'to': encodeReplyEndpoint(to),
-            'asSignIn': encodeSignIn(asSignIn),
-          },
+        if (grantedReply != null)
+          'grantedReply': _grantedReplyToJson(grantedReply),
       },
     Deny(:final reason) => {'allow': false, 'why': _denialToJson(reason)},
   },
@@ -76,6 +73,23 @@ Object? _decisionToJson(Decision decision) => {
   // the same bytes.
   if (decision.reliedOn.isNotEmpty)
     'reliedOn': [for (final e in decision.reliedOn) e.hex],
+};
+
+/// [granted] as the logbook holds it: where, as whom, and what its writer
+/// drew, never the requests built from it, which [_grantedReplyFromJson]
+/// builds again through the same `of`.
+Object? _grantedReplyToJson(GrantedReply granted) => {
+  'to': encodeReplyEndpoint(granted.to),
+  'asSignIn': encodeSignIn(granted.asSignIn),
+  ...switch (granted) {
+    GrantedReplyUnderWebAddress(:final drawn) => {
+      'drawn': [for (final r in drawn) encodeProposedRequest(r)],
+    },
+    GrantedReplyWithPinnedBody(:final pieces) ||
+    GrantedReplyThroughDriver(:final pieces) => {
+      'pieces': [for (final p in pieces) p.value],
+    },
+  },
 };
 
 /// The line of a decision entry a person reads: where, what and the
