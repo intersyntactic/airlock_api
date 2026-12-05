@@ -53,15 +53,19 @@ abstract interface class WritesPinnedBodyReplyRequests
 }
 
 /// How a person's press of Close on a reply's card went, as the card shows
-/// it once the close is decided.
+/// it afterwards.
 enum ClosePressResult {
   /// The trajectory closed.
   closed,
 
-  /// The trajectory had already closed before the press.
+  /// The close was refused: the trajectory the card names was not the one
+  /// open at its address, whether it had already closed, belongs to
+  /// another address, or nothing was open there.
   alreadyClosed,
 
-  /// The close was tried and failed; the card offers it again.
+  /// No decision on the press came within the airlock's time limit; the
+  /// card offers the close again. A decision that comes later can still
+  /// make it [closed].
   couldNotClose,
 }
 
