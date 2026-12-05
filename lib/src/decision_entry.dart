@@ -50,8 +50,8 @@ Object? _decisionToJson(Decision decision) => {
       :final grantedCall,
     ) =>
       {
-        'allow': true,
-        // Each absent when no rule governs the reach, or when empty or not
+        // Allow or deny is the head's alone (a pool line or none), never a
+        // key here. Each absent when no rule governs the reach, or when empty or not
         // granted, as reliedOn is. A model call's `by` is read from its
         // grantedCall, so it is written once, there. A web grant writes
         // only each request's rule: the reach beside it holds the requests.
@@ -67,7 +67,7 @@ Object? _decisionToJson(Decision decision) => {
         if (grantedReply != null)
           'grantedReply': _grantedReplyToJson(grantedReply),
       },
-    Deny(:final reason) => {'allow': false, 'why': _denialToJson(reason)},
+    Deny(:final reason) => {'why': _denialToJson(reason)},
   },
   // Absent when empty, so a decision kept before it existed reads back to
   // the same bytes.
@@ -82,10 +82,12 @@ Object? _grantedReplyToJson(GrantedReply granted) => {
   'to': encodeReplyEndpoint(granted.to),
   'asSignIn': encodeSignIn(granted.asSignIn),
   ...switch (granted) {
-    GrantedReplyUnderWebAddress(:final drawn) => {
-      'drawn': [for (final r in drawn) encodeProposedRequest(r)],
+    GrantedReplyUnderWebAddress(:final _drawn) => {
+      'drawn': [for (final r in _drawn) encodeProposedRequest(r)],
     },
-    GrantedReplyWithPinnedBody(:final pieces) ||
+    GrantedReplyWithPinnedBody(:final _pieces) => {
+      'pieces': [for (final p in _pieces) p.value],
+    },
     GrantedReplyThroughDriver(:final pieces) => {
       'pieces': [for (final p in pieces) p.value],
     },

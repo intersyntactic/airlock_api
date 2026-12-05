@@ -36,9 +36,9 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
     };
 
 /// [json] as the decision on [reach], the reach recorded beside it, under
-/// [head], the lines the logbook read before it: an allow is addressed by
-/// an [AllowHead] and a deny has none, and either without its own is
-/// refused.
+/// [head], the lines the logbook read before it, which alone say allow or
+/// deny: an [AllowHead] is an allow addressed by it, and a [DenyHead] a
+/// deny. The JSON holds only what each carries.
 Decision _decisionFromJson(
   JsonObject json,
   Reach reach,
@@ -51,24 +51,19 @@ Decision _decisionFromJson(
           (throw FormatException('$field.reliedOn[$i]: not an entry id')),
   ];
   final AllowHead addressedTo;
-  switch ((json.boolean('allow'), head)) {
-    case (false, DenyHead()):
-      _exactly(field, json, const {'allow', 'why', 'reliedOn'});
+  switch (head) {
+    case DenyHead():
+      _exactly(field, json, const {'why', 'reliedOn'});
       _noNulls(field, json);
       return Deny(
         _denialFromJson(json.raw('why'), '$field.why'),
         reliedOn: reliedOn,
       );
-    case (false, AllowHead()):
-      throw FormatException('$field: a deny under a pool line');
-    case (true, DenyHead()):
-      throw FormatException('$field: an allow with no pool line');
-    case (true, final AllowHead allowHead):
+    case final AllowHead allowHead:
       addressedTo = allowHead;
   }
   {
     _exactly(field, json, const {
-      'allow',
       'by',
       'reliedOn',
       'grantedRedirects',

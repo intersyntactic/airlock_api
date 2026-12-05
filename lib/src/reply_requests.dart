@@ -101,7 +101,7 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
   GrantedReplyUnderWebAddress._(
     this.to,
     this.asSignIn,
-    this.drawn,
+    this._drawn,
     this.requests,
   );
 
@@ -151,10 +151,12 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
   @override
   final SignIn asSignIn;
 
-  /// The requests as the writer drew them, with no sign-in.
-  final List<ProposedRequest> drawn;
+  /// The requests as the writer drew them, with no sign-in and no redirect
+  /// rule: kept only for the logbook, which rebuilds [requests] from them,
+  /// so no driver can send them in place of [requests].
+  final List<ProposedRequest> _drawn;
 
-  /// What is sent, in order.
+  /// What is sent, in order: the only requests a driver may send.
   final List<GrantedRequest> requests;
 }
 
@@ -174,7 +176,7 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
   GrantedReplyWithPinnedBody._(
     this.to,
     this.asSignIn,
-    this.pieces,
+    this._pieces,
     this.requests,
   );
 
@@ -218,10 +220,11 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
   @override
   final SignIn asSignIn;
 
-  /// The text of each message, in order.
-  final List<ReplyText> pieces;
+  /// The text of each message, kept only for the logbook, which rebuilds
+  /// [requests] from it, so no driver can send the text without its pins.
+  final List<ReplyText> _pieces;
 
-  /// What is sent, in order.
+  /// What is sent, in order: the only requests a driver may send.
   final List<GrantedRequest> requests;
 }
 

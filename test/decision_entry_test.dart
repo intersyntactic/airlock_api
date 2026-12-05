@@ -155,7 +155,7 @@ Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) =>
 /// calls for, after the person's line.
 AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) {
   final allows = switch (json) {
-    {'decision': {'allow': true}} => true,
+    {'decision': final Map<String, Object?> d} => !d.containsKey('why'),
     _ => false,
   };
   return AirlockDecisionOnAction.fromEntryBody(
@@ -250,7 +250,7 @@ void main() {
         final Map<String, Object?> json => json,
         _ => throw StateError('a decision is written as an object'),
       },
-      'decision': {'allow': true, 'grantedRedirects': rules},
+      'decision': {'grantedRedirects': rules},
     };
     String? whyNot(Object? json) {
       try {
@@ -581,7 +581,6 @@ void main() {
         ),
       ).asUncheckedMap()['decision'],
       {
-        'allow': true,
         'by': {
           'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
         },
@@ -598,7 +597,7 @@ void main() {
         ),
       ),
     ).asUncheckedMap();
-    expect(json['decision'], {'allow': true});
+    expect(json['decision'], <String, Object?>{});
     expect(byOf(readBack(json).decision), isNull);
   });
 
@@ -676,7 +675,6 @@ void main() {
         ),
       ).asUncheckedMap()['decision'],
       {
-        'allow': true,
         'grantedCall': {
           'startingModel': {
             'settings': {
@@ -722,7 +720,6 @@ void main() {
               ),
             ).asUncheckedMap(),
             'decision': {
-              'allow': false,
               'why': {
                 'mayHaveRunBefore': {'target': target, 'previous': lease.hex},
               },
@@ -957,21 +954,16 @@ void main() {
         'decided.reach: unexpected',
       ),
       ('signedBy', 'the airlock', 'decided: unexpected'),
-      ('decision', {'allow': true, 'by': 'robot'}, 'decided.decision.by'),
+      ('decision', {'by': 'robot'}, 'decided.decision.by'),
+      ('decision', {'why': 'no'}, 'decided.decision.why: not a case: no'),
       (
         'decision',
-        {'allow': false, 'why': 'no'},
-        'decided.decision.why: not a case: no',
-      ),
-      (
-        'decision',
-        {'allow': false, 'why': 'noRulesEntry', 'by': 'rules'},
+        {'why': 'noRulesEntry', 'by': 'rules'},
         'decided.decision: unexpected',
       ),
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedCall': {
             'startingModel': {'settings': sonnet.toJson(), 'rules': rules.hex},
@@ -982,7 +974,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': {
             'choice': {
               'decision': choiceDecision.hex,
@@ -997,7 +988,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': {'chosenByRobot': <String, Object?>{}},
         },
         'decided.decision.grantedCall: not a case: chosenByRobot',
@@ -1005,7 +995,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedReply': {
             'to': encodeReplyEndpoint(ownSlack),
@@ -1018,7 +1007,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'person': <String, Object?>{'until': 'tomorrow'},
           },
@@ -1028,7 +1016,6 @@ void main() {
       (
         'decision',
         {
-          'allow': false,
           'why': {
             'noRulesEntry': <String, Object?>{'rules': rules.hex},
           },
@@ -1038,7 +1025,6 @@ void main() {
       (
         'decision',
         {
-          'allow': false,
           'why': {'refusedByRules': 3},
         },
         'decided.decision.why: its words are not a string',
@@ -1046,7 +1032,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'startingModel': {'rules': rules.hex},
           },
@@ -1057,7 +1042,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
           },
@@ -1072,7 +1056,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': null,
           'by': {
             'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
@@ -1080,16 +1063,15 @@ void main() {
         },
         'decided.decision.grantedCall: null',
       ),
-      ('decision', {'allow': true, 'by': null}, 'decided.decision.by: null'),
+      ('decision', {'by': null}, 'decided.decision.by: null'),
       (
         'decision',
-        {'allow': false, 'why': 'noRulesEntry', 'reliedOn': null},
+        {'why': 'noRulesEntry', 'reliedOn': null},
         'decided.decision.reliedOn: null',
       ),
       (
         'decision',
         {
-          'allow': true,
           'grantedRedirects': [
             {'rule': 'none'},
           ],
@@ -1103,7 +1085,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedReply': {'to': encodeReplyEndpoint(ownSlack)},
         },
         'decided.decision.grantedReply.asSignIn',
@@ -1111,7 +1092,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedRedirects': [
             {'rule': 'to', 'to': 'http://downloads.example'},
@@ -1122,7 +1102,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedPathPrefixes': ['/v3/'],
         },

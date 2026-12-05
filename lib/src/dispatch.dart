@@ -239,7 +239,7 @@ final class PoolServing extends DriverPoolServing {
 }
 
 /// A run of [suit]'s program driver, and the programs its runner has
-/// installed, which loop_launcher checks a trajectory's programs against
+/// installed, which trajectory_runner checks a trajectory's programs against
 /// before it starts. Its pool is [programPoolOf] [suit], written once, in
 /// the entry's pool line, which the logbook accepts only from a member of
 /// that pool, so no driver can serve as another suit's.
@@ -347,7 +347,11 @@ Uint8List _poolHeadedBody(DriverPoolName pool, JsonObject json) =>
   if (!text.endsWith('\n') || text.indexOf('\n') != text.length - 1) {
     throw FormatException('$field: not one line of JSON after the pool line');
   }
-  return (headed.pool, JsonObject.decode(text.substring(0, text.length - 1)));
+  try {
+    return (headed.pool, JsonObject.decode(text.substring(0, text.length - 1)));
+  } on FormatException catch (e) {
+    throw FormatException('$field: not a JSON object: ${e.message}');
+  }
 }
 
 UnitRun _runFromJson(JsonObject json, String field) =>

@@ -165,6 +165,15 @@ void main() {
     }
   });
 
+  test('a body whose JSON line is not JSON is refused, naming the entry', () {
+    expect(
+      () => DriverPoolServing.fromEntryBody(
+        Uint8List.fromList(utf8.encode('pool web-driver\n{not json\n')),
+      ),
+      refusedAt('serving: not a JSON object'),
+    );
+  });
+
   test('serving is read strictly, naming the part', () {
     expect(
       () => DriverPoolServing.fromJson(
