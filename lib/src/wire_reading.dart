@@ -35,25 +35,35 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
       _ => throw FormatException('$field: not a list'),
     };
 
-/// [json] as the decision on [reach], the reach recorded beside it.
-Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
-  field,
-  () {
-    final reliedOn = [
-      for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
-        EntryId.parse(hex) ??
-            (throw FormatException('$field.reliedOn[$i]: not an entry id')),
-    ];
-    if (!json.boolean('allow')) {
-      _exactly(field, json, const {'allow', 'why', 'reliedOn'});
+/// [json] as the decision on [reach], the reach recorded beside it, under
+/// [head], the lines the logbook read before it, which alone say allow or
+/// deny: an [AllowHead] is an allow addressed by it, and a [DenyHead] a
+/// deny. The JSON holds only what each carries.
+Decision _decisionFromJson(
+  JsonObject json,
+  Reach reach,
+  DecisionHead head,
+  String field,
+) => _at(field, () {
+  final reliedOn = [
+    for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
+      EntryId.parse(hex) ??
+          (throw FormatException('$field.reliedOn[$i]: not an entry id')),
+  ];
+  final AllowHead addressedTo;
+  switch (head) {
+    case DenyHead():
+      _exactly(field, json, const {'why', 'reliedOn'});
       _noNulls(field, json);
       return Deny(
         _denialFromJson(json.raw('why'), '$field.why'),
         reliedOn: reliedOn,
       );
-    }
+    case final AllowHead allowHead:
+      addressedTo = allowHead;
+  }
+  {
     _exactly(field, json, const {
-      'allow',
       'by',
       'reliedOn',
       'grantedRedirects',
@@ -69,6 +79,7 @@ Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
       }
       return Allow.toCallTheModel(
         _callSettingsFromJson(call, '$field.grantedCall'),
+        addressedTo: addressedTo,
         reliedOn: reliedOn,
       );
     }
@@ -93,34 +104,79 @@ Decision _decisionFromJson(JsonObject json, Reach reach, String field) => _at(
         ),
       };
       if (redirects == null) {
-        return Allow.withNoWebRequests(by: allowedBy, reliedOn: reliedOn);
+        return Allow.withNoWebRequests(
+          addressedTo: addressedTo,
+          by: allowedBy,
+          reliedOn: reliedOn,
+        );
       }
       return Allow._web(
         _grantedWebFromJson(reach, redirects, '$field.grantedRedirects'),
+        addressedTo: addressedTo,
         by: allowedBy,
         reliedOn: reliedOn,
       );
     }
-    _exactly('$field.grantedReply', reply, const {'to', 'asSignIn'});
     if (redirects != null) {
       throw FormatException('$field: grants both redirect rules and a reply');
     }
     return Allow.toReplyTo(
-      decodeReplyEndpoint(reply.raw('to'), '$field.grantedReply.to'),
-      asSignIn: decodeSignIn(
-        reply.raw('asSignIn'),
-        '$field.grantedReply.asSignIn',
-      ),
+      _grantedReplyFromJson(reply, '$field.grantedReply'),
       by: switch (by) {
         final AllowedByRow row => row,
         AllowedByStartingModel() ||
         AllowedByPerson() ||
         null => throw FormatException('$field.by: a reply is allowed by a row'),
       },
+      addressedTo: addressedTo,
       reliedOn: reliedOn,
     );
-  },
-);
+  }
+});
+
+/// [json] read back as [_grantedReplyToJson] wrote it, through the `of`
+/// of its endpoint's case, so a reader builds exactly the requests the
+/// airlock decided on. Throws a [FormatException] naming the part when a
+/// key isn't its case's, or `of` refuses what was drawn.
+GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
+  final to = decodeReplyEndpoint(json.raw('to'), '$field.to');
+  final asSignIn = decodeSignIn(json.raw('asSignIn'), '$field.asSignIn');
+  List<ReplyText> pieces() => [
+    for (final (i, text) in (json.stringsOrNull('pieces') ?? []).indexed)
+      ReplyText.parse(text) ??
+          (throw FormatException('$field.pieces[$i]: not reply text')),
+  ];
+  return switch (to) {
+        RepliesUnderWebAddress() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'drawn'});
+          return GrantedReplyUnderWebAddress.of(
+            to,
+            asSignIn: asSignIn,
+            drawn: [
+              for (final (i, raw) in (json.listOrNull('drawn') ?? []).indexed)
+                decodeProposedRequest(raw, '$field.drawn[$i]'),
+            ],
+          );
+        }(),
+        RepliesWithPinnedBodyFields() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
+          return GrantedReplyWithPinnedBody.of(
+            to,
+            asSignIn: asSignIn,
+            pieces: pieces(),
+          );
+        }(),
+        RepliesThroughDriverToAddress() => () {
+          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
+          return GrantedReplyThroughDriver.of(
+            to,
+            asSignIn: asSignIn,
+            pieces: pieces(),
+          );
+        }(),
+      } ??
+      (throw FormatException('$field: not a reply its endpoint can be sent'));
+}
 
 /// [rules], recorded one per request of [reach] in order, bound to those
 /// requests. Throws a [FormatException] naming [field] when [reach] makes

@@ -1,10 +1,21 @@
 import 'dart:convert' show jsonEncode, utf8;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:checked_json/checked_json.dart';
 
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
+import 'package:is_logbook_format/is_logbook_format.dart'
+    show
+        AllowHead,
+        DecisionBody,
+        DecisionHead,
+        DenyHead,
+        DriverPoolHeadedBody,
+        DriverPoolName,
+        Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -22,6 +33,7 @@ part 'model_request.dart';
 part 'decision_entry.dart';
 part 'reply_requests.dart';
 part 'call_settings.dart';
+part 'dispatch.dart';
 
 /// What a tool's code returns for a call: an action whose outcome it needs
 /// before it can answer, its answer, or that it could not answer. [A] is the
@@ -250,11 +262,11 @@ abstract interface class CarriesOutEachProgram {
     CallSettingsGranted granted,
   );
 
-  /// [content] posted to [granted]'s endpoint as its sign-in: the content
-  /// names neither.
+  /// Exactly what [granted] holds, posted to its endpoint as its sign-in:
+  /// the requests or pieces drawn when the reply was decided, never the
+  /// proposal's content.
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
-    ReplyContent content,
-    ({ReplyEndpoint to, SignIn asSignIn}) granted,
+    GrantedReply granted,
   );
 }
 
@@ -509,7 +521,7 @@ final class ReplyToOwnConversation
     ReplyContent content,
     Allow allowed,
   ) => switch (allowed.grantedReply) {
-    final granted? => by.replyToOwnConversation(content, granted),
+    final granted? => by.replyToOwnConversation(granted),
     null => Future.value(
       const NothingRan('the allow grants no reply endpoint'),
     ),
@@ -786,12 +798,17 @@ GrantedFetch? _grantedFetch(FetchesFromWeb reach, RedirectRule rule) =>
 
 /// A driver may carry the action out.
 ///
+/// Every allow is [addressedTo] one pool of drivers, until an instant: the
+/// logbook lets only that pool take it, and only before then. There is no
+/// allow without an address, since an action no driver may take is denied.
+///
 /// An allowed web action holds [grantedWeb]: its own exact requests, each
 /// bound to its redirect rule, which are what is sent. Every other allowed
 /// action holds none.
 final class Allow extends Decision {
   const Allow._web(
     GrantedWeb this.grantedWeb, {
+    required this.addressedTo,
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
   }) : grantedReply = null,
@@ -802,11 +819,17 @@ final class Allow extends Decision {
   /// to its request ([GrantedRequest.under] refuses it).
   static Allow? toMakeWebRequests(
     MakesWebRequests reach, {
+    required AllowHead addressedTo,
     required AllowedByRowOrPerson? by,
     List<EntryId> reliedOn = const [],
     required RedirectRule Function(ProposedRequest request) ruleFor,
   }) => switch (_grantedWebRequests(reach, ruleFor)) {
-    final granted? => Allow._web(granted, by: by, reliedOn: reliedOn),
+    final granted? => Allow._web(
+      granted,
+      addressedTo: addressedTo,
+      by: by,
+      reliedOn: reliedOn,
+    ),
     null => null,
   };
 
@@ -814,17 +837,24 @@ final class Allow extends Decision {
   /// can't be granted to it.
   static Allow? toFetch(
     FetchesFromWeb reach, {
+    required AllowHead addressedTo,
     required AllowedByRowOrPerson? by,
     List<EntryId> reliedOn = const [],
     required RedirectRule rule,
   }) => switch (_grantedFetch(reach, rule)) {
-    final granted? => Allow._web(granted, by: by, reliedOn: reliedOn),
+    final granted? => Allow._web(
+      granted,
+      addressedTo: addressedTo,
+      by: by,
+      reliedOn: reliedOn,
+    ),
     null => null,
   };
 
   /// An allowed action granted no web request. A web action allowed this
   /// way sends nothing.
   const Allow.withNoWebRequests({
+    required this.addressedTo,
     required AllowedByRowOrPerson? this.by,
     super.reliedOn,
   }) : grantedWeb = null,
@@ -834,28 +864,35 @@ final class Allow extends Decision {
   /// An allowed [RepliesToOwnConversation], granted the trajectory's own
   /// endpoint [to] to post to, as [asSignIn].
   Allow.toReplyTo(
-    ReplyEndpoint to, {
-    required SignIn asSignIn,
+    GrantedReply this.grantedReply, {
+    required this.addressedTo,
     required AllowedByRow this.by,
     super.reliedOn,
   }) : grantedWeb = null,
-       grantedReply = (to: to, asSignIn: asSignIn),
        grantedCall = null;
 
   /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
   /// allowed by is read from [call], so the two can't disagree.
-  Allow.toCallTheModel(CallSettingsGranted call, {super.reliedOn})
-    : grantedWeb = null,
-      grantedReply = null,
-      grantedCall = call,
-      by = call.allowedBy;
+  Allow.toCallTheModel(
+    CallSettingsGranted call, {
+    required this.addressedTo,
+    super.reliedOn,
+  }) : grantedWeb = null,
+       grantedReply = null,
+       grantedCall = call,
+       by = call.allowedBy;
 
-  /// Where an allowed [RepliesToOwnConversation] posts and as whom: the
-  /// endpoint the docking station recorded for the trajectory, never one
-  /// the proposal names, and the sign-in the rules let a reply to it go as.
-  /// Null for every other reach, and a reply allowed without one is
-  /// refused before anything is sent.
-  final ({ReplyEndpoint to, SignIn asSignIn})? grantedReply;
+  /// The pool of drivers that may take this allow, and the last instant,
+  /// by the logbook's clock, a take is accepted: the head the logbook reads
+  /// from the decision entry.
+  final AllowHead addressedTo;
+
+  /// What an allowed [RepliesToOwnConversation] sends, where and as whom:
+  /// drawn when it was decided, to the endpoint the docking station
+  /// recorded for the trajectory, never one the proposal names. Null for
+  /// every other reach, and a reply allowed without one is refused before
+  /// anything is sent.
+  final GrantedReply? grantedReply;
 
   /// The sign-in, model and effort an allowed [CallsTheModel] goes out as,
   /// and why: the proposal names none of them. Null for every other reach,
@@ -1135,44 +1172,68 @@ final class AirlockDecisionOnAction<P> {
   /// The kind of the logbook entry the airlock keeps it as.
   static const kind = 'airlock-decision-on-action';
 
-  /// [json] read back as [toJson] wrote it, its place read by
-  /// [placeFromJson], null for one that is not a place. Each part is
-  /// checked as its type's `parse` checks it; throws a [FormatException]
-  /// naming the part.
-  static AirlockDecisionOnAction<P> fromJson<P>(
-    JsonObject json,
+  /// This decision as the body of its logbook entry, its place written by
+  /// [placeToJson]:
+  ///
+  /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
+  ///   then, for an [Allow], its [Allow.addressedTo] pool and valid-until
+  ///   lines, written only by is_logbook_format;
+  /// - one line of JSON, which a person reads too: the trajectory, the
+  ///   place, the reach as the program and input that make it, and what
+  ///   the allow grants. It begins `{`, so it never begins as a pool line.
+  ///   A driver sends only the grant ([Allow.grantedWeb],
+  ///   [Allow.grantedReply], [Allow.grantedCall]), never the reach: for a
+  ///   reply the reach still holds the proposal's content, which the grant
+  ///   was drawn from.
+  Uint8List toEntryBody(Object? Function(P place) placeToJson) => DecisionBody(
+    ObjectId.parse(proposed.hex)!,
+    switch (decision) {
+      Allow(:final addressedTo) => addressedTo,
+      Deny() => DenyHead.deny,
+    },
+    _jsonLine(
+      JsonObject.of({
+        'trajectory': trajectoryId.hex,
+        'place': placeToJson(place),
+        'reach': _reachToJson(reach),
+        'decision': _decisionToJson(decision),
+      }),
+    ),
+  ).encode();
+
+  /// [body] read back as [toEntryBody] wrote it, its place read by
+  /// [placeFromJson], null for one that is not a place. The head is read
+  /// only by is_logbook_format's [DecisionBody.parse]; after it comes
+  /// exactly one line of JSON. Each part is checked as its type's `parse`
+  /// checks it; throws a [FormatException] naming the part.
+  static AirlockDecisionOnAction<P> fromEntryBody<P>(
+    Uint8List body,
     P? Function(Object? json) placeFromJson, [
     String field = 'decided',
-  ]) => _at(field, () {
-    _exactly(field, json, const {
-      'trajectory',
-      'place',
-      'reach',
-      'decision',
-      'proposed',
+  ]) {
+    final parsed =
+        DecisionBody.parse(body) ??
+        (throw FormatException('$field: not a decision entry body'));
+    final json = _oneJsonLine(parsed.rest, field);
+    return _at(field, () {
+      _exactly(field, json, const {'trajectory', 'place', 'reach', 'decision'});
+      final reach = _reachFromJson(json.object('reach'), '$field.reach');
+      return AirlockDecisionOnAction(
+        TrajectoryId.parse(json.string('trajectory')) ??
+            (throw FormatException('$field.trajectory: not a trajectory')),
+        placeFromJson(json.raw('place')) ??
+            (throw FormatException('$field.place: not a place')),
+        reach,
+        _decisionFromJson(
+          json.object('decision'),
+          reach,
+          parsed.head,
+          '$field.decision',
+        ),
+        proposed: EntryId.parse(parsed.proposal.hex)!,
+      );
     });
-    final reach = _reachFromJson(json.object('reach'), '$field.reach');
-    return AirlockDecisionOnAction(
-      TrajectoryId.parse(json.string('trajectory')) ??
-          (throw FormatException('$field.trajectory: not a trajectory')),
-      placeFromJson(json.raw('place')) ??
-          (throw FormatException('$field.place: not a place')),
-      reach,
-      _decisionFromJson(json.object('decision'), reach, '$field.decision'),
-      proposed: _proposedFromJson(json, field),
-    );
-  });
-
-  /// This decision as the logbook holds it, for every reach, its place
-  /// written by [placeToJson]. The reach is the program and input that
-  /// make it, as a proposal writes them.
-  Object? toJson(Object? Function(P place) placeToJson) => {
-    'trajectory': trajectoryId.hex,
-    'place': placeToJson(place),
-    'reach': _reachToJson(reach),
-    'decision': _decisionToJson(decision),
-    'proposed': proposed.hex,
-  };
+  }
 
   final TrajectoryId trajectoryId;
   final P place;

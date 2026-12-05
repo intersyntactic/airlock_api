@@ -78,6 +78,182 @@ abstract interface class WritesPinnedBodyReplyRequests {
   Outcome<ServerAssignedMessageId> posted(WebResponse response);
 }
 
+/// What an allowed reply sends, to [to] as [asSignIn]: drawn when it is
+/// decided, so the decision is the approved form and a driver sends exactly
+/// what the airlock decided on, never the proposal's content. Each case is
+/// made only by its `of`, from what its endpoint's writer drew, and the
+/// logbook keeps only that, so whoever reads it back rebuilds the same
+/// requests through the same `of`.
+sealed class GrantedReply {
+  const GrantedReply();
+
+  /// The trajectory's own endpoint, never one the proposal names.
+  ReplyEndpoint get to;
+
+  /// The sign-in the rules let a reply to [to] go as.
+  SignIn get asSignIn;
+}
+
+/// A reply under a web address, such as Teams': the requests its
+/// [WritesReplyRequests] drew, each sent as [asSignIn] and bound to stay
+/// under the endpoint's prefix if it is redirected.
+final class GrantedReplyUnderWebAddress extends GrantedReply {
+  GrantedReplyUnderWebAddress._(
+    this.to,
+    this.asSignIn,
+    this._drawn,
+    this.requests,
+  );
+
+  /// [drawn] granted to go to [to] as [asSignIn]; null when there are none,
+  /// or one is a GET or names its own sign-in, or [GrantedRequest.under]
+  /// refuses to bind it to stay under [to]'s prefix, which it does for any
+  /// request that prefix doesn't cover.
+  static GrantedReplyUnderWebAddress? of(
+    RepliesUnderWebAddress to, {
+    required SignIn asSignIn,
+    required List<ProposedRequest> drawn,
+  }) {
+    if (drawn.isEmpty) return null;
+    final staysUnder = RedirectsStayUnder(to.prefix);
+    final requests = <GrantedRequest>[];
+    for (final request in drawn) {
+      final method = request.method.changing;
+      // A request outside the prefix is refused by `under` below.
+      if (method == null || request.signIn != null) {
+        return null;
+      }
+      final granted = GrantedRequest.under(
+        ProposedRequest.change(
+          request.origin,
+          method: method,
+          path: request.path,
+          signIn: asSignIn,
+          body: request.body,
+          keep: request.keep,
+        ),
+        staysUnder,
+      );
+      if (granted == null) return null;
+      requests.add(granted);
+    }
+    return GrantedReplyUnderWebAddress._(
+      to,
+      asSignIn,
+      List.unmodifiable(drawn),
+      List.unmodifiable(requests),
+    );
+  }
+
+  @override
+  final RepliesUnderWebAddress to;
+
+  @override
+  final SignIn asSignIn;
+
+  /// The requests as the writer drew them, with no sign-in and no redirect
+  /// rule: kept only for the logbook, which rebuilds [requests] from them,
+  /// so no driver can send them in place of [requests].
+  final List<ProposedRequest> _drawn;
+
+  /// What is sent, in order: the only requests a driver may send.
+  final List<GrantedRequest> requests;
+}
+
+/// The content type of every pinned-body reply, as conversation
+/// vocabulary's reply-body design (D3) fixes it: JSON with its charset, as
+/// Slack's Web API asks for. One value, so whoever builds a reply from its
+/// grant sends the same bytes.
+final pinnedReplyContentType = ContentType.parse(
+  'application/json; charset=utf-8',
+)!; // a well-formed media type
+
+/// A reply to an endpoint that names its conversation in the body, such as
+/// Slack's: the text of each message its [WritesPinnedBodyReplyRequests]
+/// drew, each sent as one POST whose body is the endpoint's
+/// [PinnedBodyFields.replyBody] of that text, following no redirect.
+final class GrantedReplyWithPinnedBody extends GrantedReply {
+  GrantedReplyWithPinnedBody._(
+    this.to,
+    this.asSignIn,
+    this._pieces,
+    this.requests,
+  );
+
+  /// [pieces] granted to go to [to] as [asSignIn]; null when there are
+  /// none, or [to] has no text field to put them in.
+  static GrantedReplyWithPinnedBody? of(
+    RepliesWithPinnedBodyFields to, {
+    required SignIn asSignIn,
+    required List<ReplyText> pieces,
+  }) {
+    if (pieces.isEmpty) return null;
+    final requests = <GrantedRequest>[];
+    for (final piece in pieces) {
+      final body = to.pinned.replyBody(piece);
+      if (body == null) return null;
+      requests.add(
+        GrantedRequest.under(
+          ProposedRequest.change(
+            to.origin,
+            method: ChangingMethod.post,
+            path: to.path,
+            signIn: asSignIn,
+            body: RequestBody(jsonEncode(body), pinnedReplyContentType),
+            keep: BodyToKeep.text,
+          ),
+          const FollowsNoRedirect(),
+        )!, // FollowsNoRedirect is granted to any request.
+      );
+    }
+    return GrantedReplyWithPinnedBody._(
+      to,
+      asSignIn,
+      List.unmodifiable(pieces),
+      List.unmodifiable(requests),
+    );
+  }
+
+  @override
+  final RepliesWithPinnedBodyFields to;
+
+  @override
+  final SignIn asSignIn;
+
+  /// The text of each message, kept only for the logbook, which rebuilds
+  /// [requests] from it, so no driver can send the text without its pins.
+  final List<ReplyText> _pieces;
+
+  /// What is sent, in order: the only requests a driver may send.
+  final List<GrantedRequest> requests;
+}
+
+/// A reply a driver sends, such as a WhatsApp linked device: the text of
+/// each message its [WritesReplyContentForDriver] drew, to the address the
+/// endpoint holds.
+final class GrantedReplyThroughDriver extends GrantedReply {
+  GrantedReplyThroughDriver._(this.to, this.asSignIn, this.pieces);
+
+  /// [pieces] granted to go to [to] as [asSignIn]; null when there are
+  /// none.
+  static GrantedReplyThroughDriver? of(
+    RepliesThroughDriverToAddress to, {
+    required SignIn asSignIn,
+    required List<ReplyText> pieces,
+  }) => pieces.isEmpty
+      ? null
+      : GrantedReplyThroughDriver._(to, asSignIn, List.unmodifiable(pieces));
+
+  @override
+  final RepliesThroughDriverToAddress to;
+
+  @override
+  final SignIn asSignIn;
+
+  /// The text of each message, in order.
+  final List<ReplyText> pieces;
+}
+
 /// Writes the content of a reply that a driver sends, such as a WhatsApp
 /// linked device, rather than the airlock as web requests.
 ///

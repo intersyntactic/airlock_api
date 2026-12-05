@@ -187,9 +187,9 @@ its own.
   and `readOutcomeOfProposedAction(body)` reads one back as
   `(proposed:, result:)`, or null.
 - `WaitingToStart` (kind `waiting-to-start`, `{"trajectory": <hex>}`):
-  loop_launcher writes it once, on a chain of its own, when a path with no
+  trajectory_runner writes it once, on a chain of its own, when a path with no
   `assigned` entry yet has to wait for room.
-- The OS users loop_launcher hands each path, `LoopUser` and `Suit`, live
+- The OS users trajectory_runner hands each path, `LoopUser` and `Suit`, live
   in is_pool_user_vocabulary; this package doesn't name them.
 
 ## What this package holds

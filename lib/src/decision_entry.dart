@@ -50,8 +50,8 @@ Object? _decisionToJson(Decision decision) => {
       :final grantedCall,
     ) =>
       {
-        'allow': true,
-        // Each absent when no rule governs the reach, or when empty or not
+        // Allow or deny is the head's alone (a pool line or none), never a
+        // key here. Each absent when no rule governs the reach, or when empty or not
         // granted, as reliedOn is. A model call's `by` is read from its
         // grantedCall, so it is written once, there. A web grant writes
         // only each request's rule: the reach beside it holds the requests.
@@ -64,13 +64,10 @@ Object? _decisionToJson(Decision decision) => {
             for (final g in grantedWeb.requests)
               encodeRedirectRule(g.redirects),
           ],
-        if (grantedReply case (:final to, :final asSignIn))
-          'grantedReply': {
-            'to': encodeReplyEndpoint(to),
-            'asSignIn': encodeSignIn(asSignIn),
-          },
+        if (grantedReply != null)
+          'grantedReply': _grantedReplyToJson(grantedReply),
       },
-    Deny(:final reason) => {'allow': false, 'why': _denialToJson(reason)},
+    Deny(:final reason) => {'why': _denialToJson(reason)},
   },
   // Absent when empty, so a decision kept before it existed reads back to
   // the same bytes.
@@ -78,9 +75,24 @@ Object? _decisionToJson(Decision decision) => {
     'reliedOn': [for (final e in decision.reliedOn) e.hex],
 };
 
-EntryId _proposedFromJson(JsonObject json, String field) =>
-    EntryId.parse(json.stringOrNull('proposed') ?? '') ??
-    (throw FormatException('$field.proposed: not an entry id'));
+/// [granted] as the logbook holds it: where, as whom, and what its writer
+/// drew, never the requests built from it, which [_grantedReplyFromJson]
+/// builds again through the same `of`.
+Object? _grantedReplyToJson(GrantedReply granted) => {
+  'to': encodeReplyEndpoint(granted.to),
+  'asSignIn': encodeSignIn(granted.asSignIn),
+  ...switch (granted) {
+    GrantedReplyUnderWebAddress(:final _drawn) => {
+      'drawn': [for (final r in _drawn) encodeProposedRequest(r)],
+    },
+    GrantedReplyWithPinnedBody(:final _pieces) => {
+      'pieces': [for (final p in _pieces) p.value],
+    },
+    GrantedReplyThroughDriver(:final pieces) => {
+      'pieces': [for (final p in pieces) p.value],
+    },
+  },
+};
 
 /// [by] as the logbook holds it: a bare word for a case that carries
 /// nothing, a one-key object for one that carries a value.

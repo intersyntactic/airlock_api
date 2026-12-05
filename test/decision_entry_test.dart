@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_logbook_format/is_logbook_format.dart'
+    show DecisionBody, DenyHead;
 import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_model_vocabulary/is_model_vocabulary.dart'
@@ -14,8 +16,11 @@ import 'package:test/test.dart';
 
 import 'fixtures.dart'
     show
+        addressed,
         byRow,
+        conversation,
         hart,
+        replyToWhatsApp,
         idOf,
         ownWhatsApp,
         rules,
@@ -72,6 +77,29 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
   }, textField: BodyFieldName.parse('text')!)!,
 )!;
 
+/// A reply to [ownSlack] as [hart], drawn as one piece.
+final replyToSlack = GrantedReplyWithPinnedBody.of(
+  ownSlack,
+  asSignIn: hart,
+  pieces: [ReplyText.parse('hello')!],
+)!;
+
+/// A reply under Teams' conversation, drawn as one POST.
+final replyToTeams = GrantedReplyUnderWebAddress.of(
+  RepliesUnderWebAddress(
+    AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/c/')!),
+  ),
+  asSignIn: hart,
+  drawn: [
+    ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: conversation,
+      body: RequestBody('{"type":"message"}', ContentType.json),
+    ),
+  ],
+)!;
+
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
 
 /// One of each case of [WhatAnActionChanges].
@@ -110,14 +138,31 @@ AirlockDecisionOnAction<PlaceInTrajectory> decided(
   proposed: proposed,
 );
 
-Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) =>
-    d.toJson((p) => p.toJson());
+/// The JSON line of [d]'s entry body, the one line after its head.
+Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) {
+  final rest = utf8.decode(
+    DecisionBody.parse(d.toEntryBody((p) => p.toJson()))!.rest,
+  );
+  return JsonObject.decode(rest.substring(0, rest.length - 1));
+}
 
-AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) =>
-    AirlockDecisionOnAction.fromJson(
-      throughText(json),
-      PlaceInTrajectory.parse,
-    );
+/// [json] as a decision entry's JSON line, read back through
+/// [AirlockDecisionOnAction.fromEntryBody] under the head its decision
+/// calls for: a deny when it gives a `why`, an allow otherwise.
+AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) {
+  final allows = switch (json) {
+    {'decision': final Map<String, Object?> d} => !d.containsKey('why'),
+    _ => false,
+  };
+  return AirlockDecisionOnAction.fromEntryBody(
+    DecisionBody(
+      ObjectId.parse(proposed.hex)!,
+      allows ? addressed : DenyHead.deny,
+      utf8.encode('${jsonEncode(json)}\n'),
+    ).encode(),
+    PlaceInTrajectory.parse,
+  );
+}
 
 final _underConversations = RedirectsStayUnder(
   AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/')!),
@@ -129,11 +174,13 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
   MakesWebRequests() => [
     Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: byRow,
       ruleFor: (_) => _underConversations,
     )!,
     Allow.toMakeWebRequests(
       reach,
+      addressedTo: addressed,
       by: null,
       ruleFor: (_) => const FollowsNoRedirect(),
     )!,
@@ -141,8 +188,9 @@ List<Allow> webAllowsOf(Reach reach) => switch (reach) {
   FetchesFromWeb() => [
     Allow.toFetch(
       reach,
+      addressedTo: addressed,
       by: byRow,
-      rule: RedirectsTo.of(Origin.parse('https://downloads.example')!)!,
+      rule: RedirectsTo.of([Origin.parse('https://downloads.example')!])!,
     )!,
   ],
   Reads() ||
@@ -161,6 +209,7 @@ void main() {
     );
     final allow = Allow.toMakeWebRequests(
       sent,
+      addressedTo: addressed,
       by: null,
       ruleFor: (_) => const FollowsNoRedirect(),
     )!;
@@ -176,7 +225,10 @@ void main() {
       sent.requests.single.body?.text,
     );
     expect(
-      decided(other, const Allow.withNoWebRequests(by: null)).reach,
+      decided(
+        other,
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
+      ).reach,
       same(other),
     );
   });
@@ -186,12 +238,15 @@ void main() {
     final read = reaches.whereType<Reads>().first;
     Object? entryWith(Reach reach, Object? rules) => {
       ...switch (written(
-        decided(reach, const Allow.withNoWebRequests(by: null)),
+        decided(
+          reach,
+          Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        ),
       )) {
         final Map<String, Object?> json => json,
         _ => throw StateError('a decision is written as an object'),
       },
-      'decision': {'allow': true, 'grantedRedirects': rules},
+      'decision': {'grantedRedirects': rules},
     };
     String? whyNot(Object? json) {
       try {
@@ -243,9 +298,9 @@ void main() {
       'bytes', () {
     for (final reach in reaches) {
       for (final decision in [
-        Allow.withNoWebRequests(by: byRow),
-        const Allow.withNoWebRequests(by: null),
-        const Allow.withNoWebRequests(by: AllowedByPerson()),
+        Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        Allow.withNoWebRequests(addressedTo: addressed, by: AllowedByPerson()),
         ...webAllowsOf(reach),
         Deny(const RefusedByRules('leased elsewhere'), reliedOn: [lease]),
         const Deny(RefusedByPerson('stopped')),
@@ -257,15 +312,20 @@ void main() {
         Deny(UnreadableRules(entry: rules)),
         for (final target in changedTargets)
           Deny(MayHaveRunBefore(target, previous: lease)),
-        Allow.toReplyTo(ownSlack, asSignIn: hart, by: byRow),
-        Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
-        Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+        Allow.toReplyTo(replyToSlack, addressedTo: addressed, by: byRow),
+        Allow.toReplyTo(replyToTeams, addressedTo: addressed, by: byRow),
+        Allow.toReplyTo(replyToWhatsApp, addressedTo: addressed, by: byRow),
+        Allow.toCallTheModel(
+          CallGoesAsStartingModel(sonnet, rules: rules),
+          addressedTo: addressed,
+        ),
         Allow.toCallTheModel(
           CallGoesAsChoice.of(
             allowedChoice,
             decision: choiceDecision,
             rules: rules,
           ),
+          addressedTo: addressed,
           reliedOn: [choiceDecision],
         ),
         Allow.toCallTheModel(
@@ -274,6 +334,7 @@ void main() {
             withdrawn: choiceDecision,
             rules: rules,
           ),
+          addressedTo: addressed,
         ),
       ]) {
         final d = decided(reach, decision);
@@ -301,10 +362,12 @@ void main() {
             ],
             reason: why,
           );
+          // Its contents are compared by the bytes written, below.
           expect(
             (back.decision as Allow) // cast-ok: same type checked above
-                .grantedReply,
-            decision.grantedReply,
+                .grantedReply
+                .runtimeType,
+            decision.grantedReply.runtimeType,
             reason: why,
           );
         }
@@ -319,37 +382,137 @@ void main() {
       written(
         decided(
           reaches.last,
-          Allow.toReplyTo(ownWhatsApp, asSignIn: hart, by: byRow),
+          Allow.toReplyTo(replyToWhatsApp, addressedTo: addressed, by: byRow),
         ),
       ),
     );
+    final granted =
+        (back.decision as Allow) // cast-ok: an allow was written
+                .grantedReply!
+            as GrantedReplyThroughDriver; // cast-ok: written as one
+    expect((granted.to, granted.asSignIn), (ownWhatsApp, hart));
+    expect([for (final p in granted.pieces) p.value], ['done']);
+  });
+
+  test('a reply sends exactly the requests built from what its writer drew, '
+      'rebuilt the same way when read back', () {
+    List<(String, String, String?, String?)> sent(GrantedReply? g) => [
+      for (final r in switch (g) {
+        GrantedReplyUnderWebAddress(:final requests) ||
+        GrantedReplyWithPinnedBody(:final requests) => requests,
+        _ => <GrantedRequest>[],
+      })
+        (
+          '${r.proposed.origin}${r.proposed.path}',
+          r.proposed.method.name,
+          r.proposed.signIn?.name,
+          r.proposed.body?.text,
+        ),
+    ];
+    for (final granted in [replyToSlack, replyToTeams]) {
+      final back = readBack(
+        written(
+          decided(
+            reaches.last,
+            Allow.toReplyTo(granted, addressedTo: addressed, by: byRow),
+          ),
+        ),
+      );
+      expect(
+        sent(
+          (back.decision as Allow).grantedReply,
+        ), // cast-ok: an allow was written
+        sent(granted),
+      );
+    }
+    expect(sent(replyToSlack), [
+      (
+        'https://slack.com/api/chat.postMessage',
+        'post',
+        'hart-bot',
+        '{"channel":"C123","thread_ts":"1700000000.000100","text":"hello"}',
+      ),
+    ]);
+    expect(sent(replyToTeams).single.$3, 'hart-bot');
     expect(
-      switch (back.decision) {
-        Allow(grantedReply: (:final to, :final asSignIn)) => (to, asSignIn),
-        Allow() || Deny() => null,
-      },
-      (ownWhatsApp, hart),
+      replyToSlack.requests.single.proposed.body?.contentType.value,
+      'application/json; charset=utf-8',
+    );
+  });
+
+  test("a reply's grant refuses what its endpoint can't send", () {
+    final teamsEndpoint = RepliesUnderWebAddress(
+      AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/c/')!),
+    );
+    final elsewhere = ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: WebPath.parse('/v3/conversations/other/activities')!,
+    );
+    final namesItsOwnSignIn = ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: WebPath.parse('/v3/conversations/c/activities')!,
+      signIn: hart,
+    );
+    for (final (why, drawn) in [
+      ('nothing drawn', <ProposedRequest>[]),
+      ('outside the prefix', [elsewhere]),
+      ('names its own sign-in', [namesItsOwnSignIn]),
+      ('a GET', [ProposedRequest.get(teams, path: conversation)]),
+    ]) {
+      expect(
+        GrantedReplyUnderWebAddress.of(
+          teamsEndpoint,
+          asSignIn: hart,
+          drawn: drawn,
+        ),
+        isNull,
+        reason: why,
+      );
+    }
+    expect(
+      GrantedReplyWithPinnedBody.of(ownSlack, asSignIn: hart, pieces: []),
+      isNull,
+    );
+    expect(
+      GrantedReplyThroughDriver.of(ownWhatsApp, asSignIn: hart, pieces: []),
+      isNull,
     );
   });
 
   test("a decision's reach is written as the program and input that make "
       'it, as a proposal writes them', () {
-    Object? reachOf(Reach r) =>
-        throughText(written(decided(r, Allow.withNoWebRequests(by: byRow))))
-            .asUncheckedMap()['reach'];
+    Object? reachOf(Reach r) => throughText(
+      written(
+        decided(r, Allow.withNoWebRequests(addressedTo: addressed, by: byRow)),
+      ),
+    ).asUncheckedMap()['reach'];
     expect(reachOf(reaches[0]), {'program': 'read', 'input': 'a.dart'});
     expect(reachOf(reaches[5]), {
       'program': 'read-bytes',
       'input': 'report.docx',
     });
     expect(
-      readBack(written(decided(reaches[5], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[5],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<Reads>().having((r) => r.as, 'as', ReadsAs.bytes),
     );
     expect(
-      readBack(written(decided(reaches[6], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[6],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<FetchesFromWeb>()
           .having((r) => r.path.value, 'path', '/v1.0/drives/d/items/i/content')
           .having((r) => r.signIn, 'signIn', hart)
@@ -363,7 +526,12 @@ void main() {
       ),
     );
     final back = readBack(
-      written(decided(reaches[3], Allow.withNoWebRequests(by: byRow))),
+      written(
+        decided(
+          reaches[3],
+          Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        ),
+      ),
     );
     expect(
       back.reach,
@@ -381,8 +549,14 @@ void main() {
           ),
     );
     expect(
-      readBack(written(decided(reaches[4], Allow.withNoWebRequests(by: byRow))))
-          .reach,
+      readBack(
+        written(
+          decided(
+            reaches[4],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
+      ).reach,
       isA<CallsTheModel>().having(
         (r) => r.call.request,
         'request',
@@ -395,10 +569,14 @@ void main() {
       'it had before prefixes existed', () {
     expect(
       throughText(
-        written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+        written(
+          decided(
+            reaches[0],
+            Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+          ),
+        ),
       ).asUncheckedMap()['decision'],
       {
-        'allow': true,
         'by': {
           'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
         },
@@ -408,9 +586,14 @@ void main() {
 
   test('an allow no rule governs writes no by, and reads back as null', () {
     final json = throughText(
-      written(decided(reaches[0], const Allow.withNoWebRequests(by: null))),
+      written(
+        decided(
+          reaches[0],
+          Allow.withNoWebRequests(addressedTo: addressed, by: null),
+        ),
+      ),
     ).asUncheckedMap();
-    expect(json['decision'], {'allow': true});
+    expect(json['decision'], <String, Object?>{});
     expect(byOf(readBack(json).decision), isNull);
   });
 
@@ -436,13 +619,17 @@ void main() {
               decision: choiceDecision,
               rules: rules,
             ),
+            addressedTo: addressed,
           ),
         ),
         (settings: opus, effort: Effort.high, by: byRow),
       );
       expect(
         asWent(
-          Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+          Allow.toCallTheModel(
+            CallGoesAsStartingModel(sonnet, rules: rules),
+            addressedTo: addressed,
+          ),
         ),
         (
           settings: sonnet,
@@ -458,6 +645,7 @@ void main() {
               withdrawn: choiceDecision,
               rules: rules,
             ),
+            addressedTo: addressed,
           ),
         ),
         (
@@ -475,12 +663,14 @@ void main() {
         written(
           decided(
             reaches[4],
-            Allow.toCallTheModel(CallGoesAsStartingModel(sonnet, rules: rules)),
+            Allow.toCallTheModel(
+              CallGoesAsStartingModel(sonnet, rules: rules),
+              addressedTo: addressed,
+            ),
           ),
         ),
       ).asUncheckedMap()['decision'],
       {
-        'allow': true,
         'grantedCall': {
           'startingModel': {
             'settings': {
@@ -526,7 +716,6 @@ void main() {
               ),
             ).asUncheckedMap(),
             'decision': {
-              'allow': false,
               'why': {
                 'mayHaveRunBefore': {'target': target, 'previous': lease.hex},
               },
@@ -725,7 +914,12 @@ void main() {
 
   test('a malformed decision is refused, naming the part', () {
     final json = throughText(
-      written(decided(reaches[0], Allow.withNoWebRequests(by: byRow))),
+      written(
+        decided(
+          reaches[0],
+          Allow.withNoWebRequests(addressedTo: addressed, by: byRow),
+        ),
+      ),
     ).asUncheckedMap();
     String? whyNot(String key, Object? value) {
       try {
@@ -745,9 +939,8 @@ void main() {
       ('place', [3, 0, -1], 'decided.place: not a place'),
       // As 0.14 wrote a place.
       ('place', [3, 1], 'decided.place: not a place'),
-      ('proposed', 'x', 'decided.proposed: not an entry id'),
-      // As 0.13 wrote a decision made in the airlock service's own process.
-      ('proposed', null, 'decided.proposed: not an entry id'),
+      // The proposal is the entry's parent line, never a key.
+      ('proposed', proposed.hex, 'decided: unexpected (proposed)'),
       ('reach', {'program': 'delete', 'input': 'a'}, 'decided.reach.program'),
       ('reach', {'program': 'read', 'input': 42}, 'decided.reach.input'),
       ('reach', 'read a.dart', 'decided.reach'),
@@ -757,21 +950,16 @@ void main() {
         'decided.reach: unexpected',
       ),
       ('signedBy', 'the airlock', 'decided: unexpected'),
-      ('decision', {'allow': true, 'by': 'robot'}, 'decided.decision.by'),
+      ('decision', {'by': 'robot'}, 'decided.decision.by'),
+      ('decision', {'why': 'no'}, 'decided.decision.why: not a case: no'),
       (
         'decision',
-        {'allow': false, 'why': 'no'},
-        'decided.decision.why: not a case: no',
-      ),
-      (
-        'decision',
-        {'allow': false, 'why': 'noRulesEntry', 'by': 'rules'},
+        {'why': 'noRulesEntry', 'by': 'rules'},
         'decided.decision: unexpected',
       ),
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedCall': {
             'startingModel': {'settings': sonnet.toJson(), 'rules': rules.hex},
@@ -782,7 +970,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': {
             'choice': {
               'decision': choiceDecision.hex,
@@ -797,7 +984,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': {'chosenByRobot': <String, Object?>{}},
         },
         'decided.decision.grantedCall: not a case: chosenByRobot',
@@ -805,11 +991,11 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedReply': {
             'to': encodeReplyEndpoint(ownSlack),
             'asSignIn': 'hart-bot',
+            'pieces': ['hello'],
           },
         },
         'decided.decision.by: a reply is allowed by a row',
@@ -817,7 +1003,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'person': <String, Object?>{'until': 'tomorrow'},
           },
@@ -827,7 +1012,6 @@ void main() {
       (
         'decision',
         {
-          'allow': false,
           'why': {
             'noRulesEntry': <String, Object?>{'rules': rules.hex},
           },
@@ -837,7 +1021,6 @@ void main() {
       (
         'decision',
         {
-          'allow': false,
           'why': {'refusedByRules': 3},
         },
         'decided.decision.why: its words are not a string',
@@ -845,7 +1028,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'startingModel': {'rules': rules.hex},
           },
@@ -856,7 +1038,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': {
             'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
           },
@@ -871,7 +1052,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedCall': null,
           'by': {
             'row': {'rule': 'everyone-sonnet', 'rules': rules.hex},
@@ -879,16 +1059,15 @@ void main() {
         },
         'decided.decision.grantedCall: null',
       ),
-      ('decision', {'allow': true, 'by': null}, 'decided.decision.by: null'),
+      ('decision', {'by': null}, 'decided.decision.by: null'),
       (
         'decision',
-        {'allow': false, 'why': 'noRulesEntry', 'reliedOn': null},
+        {'why': 'noRulesEntry', 'reliedOn': null},
         'decided.decision.reliedOn: null',
       ),
       (
         'decision',
         {
-          'allow': true,
           'grantedRedirects': [
             {'rule': 'none'},
           ],
@@ -902,7 +1081,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'grantedReply': {'to': encodeReplyEndpoint(ownSlack)},
         },
         'decided.decision.grantedReply.asSignIn',
@@ -910,7 +1088,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedRedirects': [
             {'rule': 'to', 'to': 'http://downloads.example'},
@@ -921,7 +1098,6 @@ void main() {
       (
         'decision',
         {
-          'allow': true,
           'by': 'person',
           'grantedPathPrefixes': ['/v3/'],
         },

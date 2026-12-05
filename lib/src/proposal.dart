@@ -4,7 +4,7 @@ part of 'action.dart';
 // trajectory's chain, which the logbook service takes only from that path's
 // loop user. The airlock reads it, decides, and keeps its decision and then
 // an [outcomeOfProposedActionKind] logbook entry naming the proposal, with
-// what the action came to. loop_launcher hands that entry to the path's
+// what the action came to. trajectory_runner hands that entry to the path's
 // loop. The airlock has no door of its own.
 
 /// Where in its trajectory a loop proposed an action. A trajectory is a run
@@ -382,7 +382,7 @@ final class Rejected implements Received {
 /// The one copy of what the action returned: a read's text, a program's
 /// output, a site's answer, a model's reply. The airlock writes it on the
 /// decision's chain, never the path's, which only the loop user writes.
-/// loop_launcher hands it to the loop whose path's chain holds the proposal,
+/// trajectory_runner hands it to the loop whose path's chain holds the proposal,
 /// and the loop reads the result with the program it proposed.
 const outcomeOfProposedActionKind = 'outcome-of-proposed-action';
 

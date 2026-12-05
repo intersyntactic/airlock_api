@@ -3,11 +3,47 @@
 ## 0.31.0
 
 Breaking, wire included: on the web_address 0.2 line, with
-is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.4.2 (was
-^0.1.1), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
+is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.5.0 (was
+^0.1.1; a `to` redirect rule now names a set of https sites, on the wire
+a sorted list), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
 is_model_vocabulary ^0.6.0, is_program_request_vocabulary ^0.3.0,
 is_file_request_vocabulary ^0.5.0, is_relative_path_vocabulary ^0.2.1,
-is_shapes ^0.7.1 and is_sign_in_vocabulary ^0.1.3.
+is_shapes ^0.7.1 and is_sign_in_vocabulary ^0.1.3. New:
+is_logbook_format ^0.3.0 and is_pool_user_vocabulary ^0.2.0.
+
+The airlock dispatches through the logbook (step A, its types):
+
+- Every `Allow` is `addressedTo` an `AllowHead` (is_logbook_format's, and
+  re-exported with `DriverPoolName`): the driver pool that may take it and
+  the last instant a take is accepted. Every allowing constructor
+  requires it.
+- A decision is written as its entry body, not JSON:
+  `AirlockDecisionOnAction.toEntryBody` / `fromEntryBody` replace
+  `toJson` / `fromJson`. The body is is_logbook_format's `DecisionBody`
+  head (the proposal as the parent line; an allow's pool and valid-until
+  lines), then exactly one line of JSON, which begins `{` and so never
+  reads as a pool line. The head alone says allow or deny; the JSON holds
+  no `allow` and no `proposed`, and a JSON line of the wrong shape for its
+  head, a second line, or bytes that aren't UTF-8 are refused.
+- A reply's allow holds what it sends: `Allow.toReplyTo` takes a sealed
+  `GrantedReply`, `GrantedReplyUnderWebAddress` (the writer's drawn
+  requests, each sent as the granted sign-in and bound to stay under the
+  endpoint's prefix), `GrantedReplyWithPinnedBody` (the drawn text, each
+  piece one POST of `replyBody`, following no redirect) or
+  `GrantedReplyThroughDriver` (the pieces). Each is made only by its
+  `of`, and the logbook keeps what was drawn.
+  `CarriesOutEachProgram.replyToOwnConversation` takes only the grant.
+- `WhyAnUntakenAllowEnded` (`closed`, `expired`): the only two ways the
+  airlock ends an allow no driver took, as `NothingRan` with that text.
+- A pool's liveness: `DriverPoolServing` (sealed: `PoolServing`, and
+  `ProgramPoolServing` with a suit's installed programs) and
+  `DriverPoolStopped`, each written by `toEntryBody` as
+  is_logbook_format's `DriverPoolHeadedBody` (the pool line, the only
+  place the pool is written) and one line of JSON, and read by
+  `fromEntryBody`.
+  `UnitRun` is systemd's `INVOCATION_ID`; `ServiceResult` is a known
+  systemd result or an unrecognised one kept as given. `programPoolOf`,
+  `suitOfProgramPool` and `filePoolOf` name a suit's pools in one place.
 
 - `ModelCallNamingRequestEntry` is `ModelRequestEntryId`: it holds only
   the id of the `ModelRequestFromPieces` logbook entry. Its JSON is
