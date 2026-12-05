@@ -6,7 +6,8 @@ Breaking, wire included: on the web_address 0.2 line, with
 is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.4.2 (was
 ^0.1.1), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
 is_model_vocabulary ^0.6.0, is_program_request_vocabulary ^0.3.0,
-is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
+is_file_request_vocabulary ^0.5.0, is_relative_path_vocabulary ^0.2.1,
+is_shapes ^0.7.1 and is_sign_in_vocabulary ^0.1.3.
 
 - `ModelCallNamingRequestEntry` is `ModelRequestEntryId`: it holds only
   the id of the `ModelRequestFromPieces` logbook entry. Its JSON is
@@ -20,7 +21,10 @@ is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
 - The outcome of each file and program action is written by its type's
   own `toJson` and read by its `fromJson`, and an outcome by
   `Outcome.toJson` and `Outcome.fromJson`.
-
+- A decision entry's `grantedRedirects` may hold web_request 0.3's
+  `RedirectsToAnyPublicSite` (`{"rule": "toAnyPublicSite"}`): up to five
+  redirects to any public http(s) site, never with a sign-in, and never a
+  hop to a local-network address.
 - A `MakeWebRequests` proposal's requests carry no headers: a body is a
   `RequestBody`, text with its `ContentType`. The airlock's own header
   check is gone, since the vocabulary can't build or read a header.
@@ -30,7 +34,8 @@ is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
   `Allow.grantedWeb`, a sealed `GrantedWeb`: `GrantedWebRequests` or
   `GrantedFetch`, the action's own requests each bound to its
   `RedirectRule` (`FollowsNoRedirect`, `RedirectsStayUnder` an
-  `AddressPrefix`, or `RedirectsTo` one https origin). It is made only from
+  `AddressPrefix`, `RedirectsTo` one https origin, or
+  `RedirectsToAnyPublicSite`). It is made only from
   the reach it grants: `Allow.toMakeWebRequests(reach, ruleFor: ...)`,
   which asks for each request's rule, or `Allow.toFetch(reach, rule: ...)`.
   Each returns null when `GrantedRequest.under` refuses a rule for its
@@ -52,15 +57,6 @@ is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
   endpoint and sign-in it posts to, so a driver can't send either without
   one. An `Allow` that holds none answers `NothingRan` without reaching
   the driver.
-- Close-card edits. `ClosePressResult` (`closed`, `notOpenAtAddress`,
-  `noDecisionInTime`) says how a press of Close on a reply's card went.
-  `WritesCloseCardEditBodies<E extends RepliesUnderWebAddress>` writes
-  only the body of the edit that redraws the reply's last card to show
-  it, drawn from the trajectory, the recorded `ReplyContent` and the
-  result, and reads back whether the edit took. No writer for a
-  pinned-body endpoint compiles: its edit is its vocabulary's to build.
-  The airlock aims the edit at the reply's last recorded `PostedMessage`,
-  so no writer names where it goes.
 - `MayHaveRunBefore(target, previous:)`, a new `DenialReason`: an earlier
   action that changed `target` stopped partway, in the outcome `previous`,
   so nothing may change `target` again on that trajectory without a
@@ -83,7 +79,10 @@ is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
 What any earlier version recorded that this one doesn't read: a decision
 with `grantedPathPrefixes`; a `make-web-requests` proposal (its requests
 carry `headers` and a bare body); and the outcome of any `fetch` or
-`make-web-requests` (a 0.1 web response has no `outcome` field). A logbook
+`make-web-requests` (a 0.1 web response has no `outcome` field); an origin
+web_address 0.2's stricter `Origin.parse` refuses, such as a trailing-dot
+or non-ASCII domain or a non-decimal port; and a pinned-body reply
+endpoint in conversation 0.3's form, before `textField`. A logbook
 is read by the versions that wrote it, so a running logbook doesn't cross
 this release. A `fetch` proposal is still written to the same bytes.
 
