@@ -186,6 +186,21 @@ final class _Wire<I, O> {
   final O Function(Object? json, String field) outputFromJson;
 }
 
+/// [fromJson] as a [_Wire] reader: what it throws names the field it read,
+/// as a plain [FormatException], so an [Outcome] reading it as its output
+/// doesn't name the field twice.
+T Function(Object? json, String field) _namingField<T>(
+  T Function(Object? json) fromJson,
+) => (json, field) {
+  try {
+    return fromJson(json);
+  } on JsonFieldException catch (e) {
+    throw FormatException('$field.${e.field}: not ${e.wanted}');
+  } on FormatException catch (e) {
+    throw FormatException('$field: ${e.message}');
+  }
+};
+
 Object? _webFetchToJson(WebFetch fetch) => {
   'origin': encodeOrigin(fetch.origin),
   'path': encodeWebPath(fetch.path),
@@ -373,7 +388,7 @@ const outcomeOfProposedActionKind = 'outcome-of-proposed-action';
 
 /// The body of an [outcomeOfProposedActionKind] logbook entry answering
 /// the [ActionProposedByAgentLoop] logbook entry [proposed]: [resultAsJson],
-/// as is_outcome_vocabulary's `encodeOutcome` writes it with that program's codec.
+/// as `Outcome.toJson` writes it with that program's codec.
 /// [proposed] is the id the logbook gave that entry, the hash of the whole
 /// entry as the logbook keeps it, never a hash of its body.
 Object? outcomeOfProposedActionToJson(EntryId proposed, Object? resultAsJson) =>
@@ -384,7 +399,7 @@ Object? outcomeOfProposedActionToJson(EntryId proposed, Object? resultAsJson) =>
 Object? proposalRejectedToJson(EntryId proposed, String why) =>
     outcomeOfProposedActionToJson(
       proposed,
-      encodeOutcome<Never>(NothingRan(why), (_) => null),
+      NothingRan(why).toJson((_) => null),
     );
 
 /// [body] read back as an [outcomeOfProposedActionKind] logbook entry's

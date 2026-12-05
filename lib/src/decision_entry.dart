@@ -125,5 +125,5 @@ Object? _whatAnActionChangesToJson(WhatAnActionChanges target) =>
     switch (target) {
       ChangesAtOrigin(:final origin) => {'origin': encodeOrigin(origin)},
       ChangesThroughProgram(:final program) => {'program': program.value},
-      ChangesFileAt(:final path) => {'file': encodeRelativePath(path)},
+      ChangesFileAt(:final path) => {'file': path.toJson()},
     };

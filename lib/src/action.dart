@@ -202,12 +202,14 @@ sealed class Program<I, O> {
   /// [outcome] as the airlock writes it in an
   /// [outcomeOfProposedActionKind] logbook entry, by this program's codec.
   Object? outcomeToJson(Outcome<O> outcome) =>
-      encodeOutcome(outcome, _wire.outputToJson);
+      outcome.toJson(_wire.outputToJson);
 
   /// [json], as [outcomeToJson] wrote it, read back. Throws a
   /// [FormatException] naming the field.
-  Outcome<O> outcomeFromJson(Object? json) =>
-      decodeOutcome(json, _wire.outputFromJson);
+  Outcome<O> outcomeFromJson(Object? json) => Outcome.fromJson(
+    json,
+    (output) => _wire.outputFromJson(output, 'output'),
+  );
 
   /// How this program, its input and its output travel between the agent
   /// loop and the airlock.
@@ -274,12 +276,12 @@ final class ReadFile extends Program<RelativePath, ReadResult> {
   ) => by.readFile(path);
 
   @override
-  _Wire<RelativePath, ReadResult> get _wire => const _Wire(
+  _Wire<RelativePath, ReadResult> get _wire => _Wire(
     {'program': 'read'},
-    inputToJson: encodeRelativePath,
-    inputFromJson: decodeRelativePath,
-    outputToJson: encodeReadResult,
-    outputFromJson: decodeReadResult,
+    inputToJson: (path) => path.toJson(),
+    inputFromJson: _namingField(RelativePath.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(ReadResult.fromJson),
   );
 }
 
@@ -303,12 +305,12 @@ final class ReadFileBytes extends Program<RelativePath, BytesReadResult> {
   ) => by.readFileBytes(path);
 
   @override
-  _Wire<RelativePath, BytesReadResult> get _wire => const _Wire(
+  _Wire<RelativePath, BytesReadResult> get _wire => _Wire(
     {'program': 'read-bytes'},
-    inputToJson: encodeRelativePath,
-    inputFromJson: decodeRelativePath,
-    outputToJson: encodeBytesReadResult,
-    outputFromJson: decodeBytesReadResult,
+    inputToJson: (path) => path.toJson(),
+    inputFromJson: _namingField(RelativePath.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(BytesReadResult.fromJson),
   );
 }
 
@@ -330,12 +332,12 @@ final class WriteFile extends Program<FileText, Wrote> {
   ) => by.writeFile(file);
 
   @override
-  _Wire<FileText, Wrote> get _wire => const _Wire(
+  _Wire<FileText, Wrote> get _wire => _Wire(
     {'program': 'write'},
-    inputToJson: encodeFileText,
-    inputFromJson: decodeFileText,
-    outputToJson: encodeWrote,
-    outputFromJson: decodeWrote,
+    inputToJson: (file) => file.toJson(),
+    inputFromJson: _namingField(FileText.fromJson),
+    outputToJson: (wrote) => wrote.toJson(),
+    outputFromJson: _namingField(Wrote.fromJson),
   );
 }
 
@@ -368,10 +370,10 @@ final class Executable extends Program<Args, ExecResult> {
   @override
   _Wire<Args, ExecResult> get _wire => _Wire(
     {'program': 'start', 'executable': program.value},
-    inputToJson: encodeArgs,
-    inputFromJson: decodeArgs,
-    outputToJson: encodeExecResult,
-    outputFromJson: decodeExecResult,
+    inputToJson: (args) => args.toJson(),
+    inputFromJson: _namingField(Args.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(ExecResult.fromJson),
   );
 
   /// By [program], so a rule naming a program matches every action that

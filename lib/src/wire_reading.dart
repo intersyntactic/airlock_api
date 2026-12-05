@@ -294,7 +294,7 @@ WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
       ),
       ('program', _) => throw FormatException('$field.program: not a string'),
       ('file', final value) => ChangesFileAt(
-        decodeRelativePath(value, '$field.file'),
+        _namingField(RelativePath.fromJson)(value, '$field.file'),
       ),
       (final other, _) => throw FormatException('$field: not a case: $other'),
     };
