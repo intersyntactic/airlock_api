@@ -6,7 +6,7 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_logbook_format/is_logbook_format.dart'
-    show AllowHead, DecisionBody, DecisionHead, DenyHead;
+    show AllowHead, DecisionBody, DecisionHead, DenyHead, DriverPoolName;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
@@ -25,6 +25,7 @@ part 'model_request.dart';
 part 'decision_entry.dart';
 part 'reply_requests.dart';
 part 'call_settings.dart';
+part 'dispatch.dart';
 
 /// What a tool's code returns for a call: an action whose outcome it needs
 /// before it can answer, its answer, or that it could not answer. [A] is the
