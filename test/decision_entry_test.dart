@@ -12,7 +12,17 @@ import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:test/test.dart';
 
-import 'fixtures.dart' show hart, idOf, teams, teamsMessageOf, teamsPost;
+import 'fixtures.dart'
+    show
+        byRow,
+        hart,
+        idOf,
+        ownWhatsApp,
+        rules,
+        sonnet,
+        teams,
+        teamsMessageOf,
+        teamsPost;
 
 /// [json] as the logbook would hold it and give it back: JSON text.
 JsonObject throughText(Object? json) => JsonObject.decode(jsonEncode(json));
@@ -62,10 +72,6 @@ final ownSlack = RepliesWithPinnedBodyFields.at(
   })!,
 )!;
 
-final ownWhatsApp = RepliesThroughDriverToAddress(
-  AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
-);
-
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
 
 /// One of each case of [WhatAnActionChanges].
@@ -74,13 +80,7 @@ final changedTargets = <WhatAnActionChanges>[
   ChangesThroughProgram(ProgramName.parse('dart')!),
   ChangesFileAt(RelativePath('a.dart')),
 ];
-final rules = fixtureEntryId('a rules version');
 final everyoneSonnet = RuleName.parse('everyone-sonnet')!;
-final byRow = AllowedByRow(everyoneSonnet, rules: rules);
-final sonnet = ModelAndSignIn(
-  signIn: ModelSignInName.parse('nick-claude-team')!,
-  model: ModelName.parse('claude-sonnet-5-5')!,
-);
 final opus = ModelAndSignIn(
   signIn: ModelSignInName.parse('nick-claude-team')!,
   model: ModelName.parse('claude-opus-5-5')!,
