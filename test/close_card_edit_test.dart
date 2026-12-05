@@ -7,7 +7,8 @@ import 'package:test/test.dart';
 
 /// A writer as a module outside this package would write one, from the
 /// public library alone.
-final class _NotesTheResult implements WritesCloseCardEditBodies {
+final class _NotesTheResult
+    implements WritesCloseCardEditBodies<RepliesUnderWebAddress> {
   @override
   RequestBody draw(
     TrajectoryId trajectory,
@@ -24,16 +25,16 @@ void main() {
     final body = _NotesTheResult().draw(
       TrajectoryId.startedBy(fixtureEntryId('a trajectory')),
       ReplyContent(text: ReplyText.parse('done')!),
-      ClosePressResult.couldNotClose,
+      ClosePressResult.noDecisionInTime,
     );
-    expect(body.text, 'done (couldNotClose)');
+    expect(body.text, 'done (noDecisionInTime)');
   });
 
   test('a close press ends in exactly three ways', () {
     expect(ClosePressResult.values, [
       ClosePressResult.closed,
-      ClosePressResult.alreadyClosed,
-      ClosePressResult.couldNotClose,
+      ClosePressResult.notOpenAtAddress,
+      ClosePressResult.noDecisionInTime,
     ]);
   });
 }
