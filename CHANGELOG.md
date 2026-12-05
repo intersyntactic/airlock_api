@@ -35,6 +35,13 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   endpoint and sign-in it posts to, so a driver can't send either without
   one. An `Allow` that holds none answers `NothingRan` without reaching
   the driver.
+- Close-card edits. `ClosePressResult` (`closed`, `alreadyClosed`,
+  `couldNotClose`) says how a press of Close on a reply's card went.
+  `WritesCloseCardEditBodies` writes only the body of the edit that
+  redraws the reply's last card to show it, drawn from the trajectory, the
+  recorded `ReplyContent` and the result, and reads back whether the edit
+  took. The airlock aims the edit at the reply's last recorded
+  `PostedMessage`, so no writer names where it goes.
 - `MayHaveRunBefore(target, previous:)`, a new `DenialReason`: an earlier
   action that changed `target` stopped partway, in the outcome `previous`,
   so nothing may change `target` again on that trajectory without a
