@@ -75,23 +75,17 @@ void main() {
     expect(read(body).decision, isA<Deny>());
   });
 
-  test("after the head come exactly a person's line and a JSON line, "
-      'whatever the action holds', () {
+  test('after the head comes exactly one line of JSON, which begins `{` '
+      'and keeps what the action holds, newlines and all', () {
     for (final decision in [
       Allow.withNoWebRequests(addressedTo: addressed, by: null),
       const Deny(RefusedByRules('one line\nand another')),
     ]) {
       final body = bodyOf(decided(forging, decision));
       final lines = linesAfterHead(body);
-      expect(lines, hasLength(3), reason: 'two lines, each ending in \\n');
+      expect(lines, hasLength(2), reason: 'one line, ending in \\n');
       expect(lines.last, isEmpty);
-      expect(lines.first, startsWith('"${idOf('started root').hex}'));
-      expect(
-        jsonDecode(lines.first),
-        contains(forging.args.args.single),
-        reason: "the person's line keeps the argument, newlines and all",
-      );
-      expect(jsonDecode(lines[1]), isA<Map<String, Object?>>());
+      expect(lines.first, startsWith('{'));
       expect(
         (read(body).reach as Starts).args.args, // cast-ok: forging is a Starts
         forging.args.args,
@@ -104,7 +98,7 @@ void main() {
       decided(reads, Allow.withNoWebRequests(addressedTo: addressed, by: null)),
     );
     expect(
-      (jsonDecode(linesAfterHead(body)[1])
+      (jsonDecode(linesAfterHead(body).first)
               as Map<String, Object?>) // cast-ok: a JSON object
           .containsKey('proposed'),
       isFalse,
@@ -112,23 +106,30 @@ void main() {
     expect(read(body).proposed, proposed);
   });
 
-  test('a body is refused unless its head and its lines are as written', () {
+  test('a body is refused unless its head and its line are as written', () {
     final allowBody = bodyOf(
       decided(reads, Allow.withNoWebRequests(addressedTo: addressed, by: null)),
     );
     final denyBody = bodyOf(decided(reads, const Deny(RefusedByPerson('no'))));
-    final [person, json, _] = linesAfterHead(allowBody);
-    final [_, denyJson, _] = linesAfterHead(denyBody);
+    final [json, _] = linesAfterHead(allowBody);
+    final [denyJson, _] = linesAfterHead(denyBody);
     for (final (why, body) in [
-      ('no newline after the JSON', withLines(allowBody, '$person\n$json')),
-      ('a third line', withLines(allowBody, '$person\n$json\nmore\n')),
-      ('no person line', withLines(allowBody, '$json\n')),
+      ('no newline after the JSON', withLines(allowBody, json)),
+      ('a second line', withLines(allowBody, '$json\nmore\n')),
+      (
+        'not UTF-8',
+        DecisionBody(
+          ObjectId.parse(proposed.hex)!,
+          addressed,
+          Uint8List.fromList([0xff, 0x0a]),
+        ).encode(),
+      ),
       (
         'an allow with no pool line',
         DecisionBody(
           ObjectId.parse(proposed.hex)!,
           DenyHead.deny,
-          utf8.encode('$person\n$json\n'),
+          utf8.encode('$json\n'),
         ).encode(),
       ),
       (
@@ -136,12 +137,22 @@ void main() {
         DecisionBody(
           ObjectId.parse(proposed.hex)!,
           addressed,
-          utf8.encode('$person\n$denyJson\n'),
+          utf8.encode('$denyJson\n'),
         ).encode(),
       ),
       ('no parent line', Uint8List.fromList(utf8.encode('not an id\n'))),
     ]) {
-      expect(() => read(body), throwsFormatException, reason: why);
+      expect(
+        () => read(body),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            startsWith('decided'),
+          ),
+        ),
+        reason: why,
+      );
     }
   });
 }

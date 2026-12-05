@@ -21,9 +21,10 @@ The airlock dispatches through the logbook (step A, its types):
   `AirlockDecisionOnAction.toEntryBody` / `fromEntryBody` replace
   `toJson` / `fromJson`. The body is is_logbook_format's `DecisionBody`
   head (the proposal as the parent line; an allow's pool and valid-until
-  lines), then one line for a person, then one line of JSON. The JSON no
-  longer carries `proposed`. A deny under a pool line, an allow without
-  one, or any other line count is refused.
+  lines), then exactly one line of JSON, which begins `{` and so never
+  reads as a pool line. The head alone says allow or deny; the JSON holds
+  no `allow` and no `proposed`, and a JSON line of the wrong shape for its
+  head, a second line, or bytes that aren't UTF-8 are refused.
 - A reply's allow holds what it sends: `Allow.toReplyTo` takes a sealed
   `GrantedReply`, `GrantedReplyUnderWebAddress` (the writer's drawn
   requests, each sent as the granted sign-in and bound to stay under the

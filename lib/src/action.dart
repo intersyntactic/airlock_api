@@ -1178,35 +1178,34 @@ final class AirlockDecisionOnAction<P> {
   /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
   ///   then, for an [Allow], its [Allow.addressedTo] pool and valid-until
   ///   lines, written only by is_logbook_format;
-  /// - one line for a person, `<trajectory>@<place> <what> -> <answer>` as
-  ///   one JSON string, so a newline in it is escaped, never lost, and the
-  ///   line can't begin as a pool line;
-  /// - one line of JSON: the reach, as the program and input that make it,
-  ///   and what the allow grants. A driver sends only the grant
-  ///   ([Allow.grantedWeb], [Allow.grantedReply], [Allow.grantedCall]),
-  ///   never the reach: for a reply the reach still holds the proposal's
-  ///   content, which the grant was drawn from.
-  Uint8List toEntryBody(Object? Function(P place) placeToJson) {
-    final placeJson = placeToJson(place);
-    return DecisionBody(
-      ObjectId.parse(proposed.hex)!,
-      switch (decision) {
-        Allow(:final addressedTo) => addressedTo,
-        Deny() => DenyHead.deny,
-      },
-      utf8.encode(
-        '${_lineForPeople(trajectoryId, jsonEncode(placeJson), reach, decision)}\n'
-        '${jsonEncode({'trajectory': trajectoryId.hex, 'place': placeJson, 'reach': _reachToJson(reach), 'decision': _decisionToJson(decision)})}\n',
-      ),
-    ).encode();
-  }
+  /// - one line of JSON, which a person reads too: the trajectory, the
+  ///   place, the reach as the program and input that make it, and what
+  ///   the allow grants. It begins `{`, so it never begins as a pool line.
+  ///   A driver sends only the grant ([Allow.grantedWeb],
+  ///   [Allow.grantedReply], [Allow.grantedCall]), never the reach: for a
+  ///   reply the reach still holds the proposal's content, which the grant
+  ///   was drawn from.
+  Uint8List toEntryBody(Object? Function(P place) placeToJson) => DecisionBody(
+    ObjectId.parse(proposed.hex)!,
+    switch (decision) {
+      Allow(:final addressedTo) => addressedTo,
+      Deny() => DenyHead.deny,
+    },
+    _jsonLine(
+      JsonObject.of({
+        'trajectory': trajectoryId.hex,
+        'place': placeToJson(place),
+        'reach': _reachToJson(reach),
+        'decision': _decisionToJson(decision),
+      }),
+    ),
+  ).encode();
 
   /// [body] read back as [toEntryBody] wrote it, its place read by
   /// [placeFromJson], null for one that is not a place. The head is read
-  /// only by is_logbook_format's [DecisionBody.parse]; after it come
-  /// exactly the person's line and the JSON line. Each part is checked as
-  /// its type's `parse` checks it; throws a [FormatException] naming the
-  /// part.
+  /// only by is_logbook_format's [DecisionBody.parse]; after it comes
+  /// exactly one line of JSON. Each part is checked as its type's `parse`
+  /// checks it; throws a [FormatException] naming the part.
   static AirlockDecisionOnAction<P> fromEntryBody<P>(
     Uint8List body,
     P? Function(Object? json) placeFromJson, [
@@ -1215,18 +1214,8 @@ final class AirlockDecisionOnAction<P> {
     final parsed =
         DecisionBody.parse(body) ??
         (throw FormatException('$field: not a decision entry body'));
-    final lines = switch (utf8.decode(parsed.rest, allowMalformed: false)) {
-      final text when text.endsWith('\n') =>
-        text.substring(0, text.length - 1).split('\n'),
-      _ => throw FormatException('$field: its last line has no newline'),
-    };
-    if (lines.length != 2) {
-      throw FormatException(
-        '$field: not one line for a person and one of JSON after the head',
-      );
-    }
+    final json = _oneJsonLine(parsed.rest, field);
     return _at(field, () {
-      final json = JsonObject.decode(lines[1]);
       _exactly(field, json, const {'trajectory', 'place', 'reach', 'decision'});
       final reach = _reachFromJson(json.object('reach'), '$field.reach');
       return AirlockDecisionOnAction(

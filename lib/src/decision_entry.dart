@@ -94,40 +94,6 @@ Object? _grantedReplyToJson(GrantedReply granted) => {
   },
 };
 
-/// The line of a decision entry a person reads: where, what and the
-/// answer, as one JSON string. A path, an argument or a reason can hold a
-/// newline; as a JSON string it is escaped, not lost, the line stays one,
-/// and it begins with `"`, so it never begins `pool `.
-String _lineForPeople(
-  TrajectoryId trajectory,
-  String place,
-  Reach reach,
-  Decision decision,
-) {
-  final what = switch (reach) {
-    Reads(:final path) => 'reads ${path.value}',
-    Writes(:final file) => 'writes ${file.path.value}',
-    Starts(:final program, :final args) =>
-      'starts ${program.value} ${args.args.join(' ')}',
-    MakesWebRequests(:final requests) =>
-      'makes web requests ${requests.map((r) => '${r.origin}${r.path}').join(', ')}',
-    FetchesFromWeb(:final fetch) => 'fetches ${fetch.origin}${fetch.path}',
-    RepliesToOwnConversation() => 'replies to its own conversation',
-    CallsTheModel(:final call) => 'asks the model, naming ${call.request.hex}',
-  };
-  final answer = switch (decision) {
-    Allow(:final by, :final addressedTo) =>
-      'allow to pool ${addressedTo.pool} (by ${switch (by) {
-        null => 'no rule',
-        AllowedByRow(:final rule) => 'row ${rule.value}',
-        AllowedByStartingModel() => 'starting model',
-        AllowedByPerson() => 'the person',
-      }})',
-    Deny(:final reason) => 'deny: ${jsonEncode(_denialToJson(reason))}',
-  };
-  return jsonEncode('${trajectory.hex}@$place $what -> $answer');
-}
-
 /// [by] as the logbook holds it: a bare word for a case that carries
 /// nothing, a one-key object for one that carries a value.
 Object? _allowedByToJson(AllowedBy by) => switch (by) {

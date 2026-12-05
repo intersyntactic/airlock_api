@@ -335,7 +335,30 @@ final class DriverPoolStopped {
 
 /// [json] after [pool]'s line, written by is_logbook_format.
 Uint8List _poolHeadedBody(DriverPoolName pool, JsonObject json) =>
-    DriverPoolHeadedBody(pool, utf8.encode('${jsonEncode(json)}\n')).encode();
+    DriverPoolHeadedBody(pool, _jsonLine(json)).encode();
+
+/// [json] as the one line after an entry's head.
+Uint8List _jsonLine(JsonObject json) => utf8.encode('${jsonEncode(json)}\n');
+
+/// [rest], the bytes after an entry's head, as exactly one line of JSON:
+/// UTF-8, one object, one newline at its end. Anything else throws a
+/// [FormatException] naming [field].
+JsonObject _oneJsonLine(Uint8List rest, String field) {
+  final String text;
+  try {
+    text = utf8.decode(rest);
+  } on FormatException {
+    throw FormatException('$field: not UTF-8 after the head');
+  }
+  if (!text.endsWith('\n') || text.indexOf('\n') != text.length - 1) {
+    throw FormatException('$field: not one line of JSON after the head');
+  }
+  try {
+    return JsonObject.decode(text.substring(0, text.length - 1));
+  } on FormatException catch (e) {
+    throw FormatException('$field: not a JSON object: ${e.message}');
+  }
+}
 
 /// [body]'s pool, read by is_logbook_format, and the one line of JSON after
 /// it.
@@ -343,15 +366,7 @@ Uint8List _poolHeadedBody(DriverPoolName pool, JsonObject json) =>
   final headed =
       DriverPoolHeadedBody.parse(body) ??
       (throw FormatException('$field: no pool line'));
-  final text = utf8.decode(headed.rest);
-  if (!text.endsWith('\n') || text.indexOf('\n') != text.length - 1) {
-    throw FormatException('$field: not one line of JSON after the pool line');
-  }
-  try {
-    return (headed.pool, JsonObject.decode(text.substring(0, text.length - 1)));
-  } on FormatException catch (e) {
-    throw FormatException('$field: not a JSON object: ${e.message}');
-  }
+  return (headed.pool, _oneJsonLine(headed.rest, field));
 }
 
 UnitRun _runFromJson(JsonObject json, String field) =>

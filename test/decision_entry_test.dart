@@ -138,21 +138,17 @@ AirlockDecisionOnAction<PlaceInTrajectory> decided(
   proposed: proposed,
 );
 
-/// [d]'s entry body, its lines after the head.
-List<String> linesAfterHead(AirlockDecisionOnAction<PlaceInTrajectory> d) {
+/// The JSON line of [d]'s entry body, the one line after its head.
+Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) {
   final rest = utf8.decode(
     DecisionBody.parse(d.toEntryBody((p) => p.toJson()))!.rest,
   );
-  return rest.substring(0, rest.length - 1).split('\n');
+  return JsonObject.decode(rest.substring(0, rest.length - 1));
 }
 
-/// The JSON line of [d]'s entry body.
-Object? written(AirlockDecisionOnAction<PlaceInTrajectory> d) =>
-    JsonObject.decode(linesAfterHead(d)[1]);
-
 /// [json] as a decision entry's JSON line, read back through
-/// [AirlockDecisionOnAction.fromEntryBody] under the head its `allow`
-/// calls for, after the person's line.
+/// [AirlockDecisionOnAction.fromEntryBody] under the head its decision
+/// calls for: a deny when it gives a `why`, an allow otherwise.
 AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) {
   final allows = switch (json) {
     {'decision': final Map<String, Object?> d} => !d.containsKey('why'),
@@ -162,7 +158,7 @@ AirlockDecisionOnAction<PlaceInTrajectory> readBack(Object? json) {
     DecisionBody(
       ObjectId.parse(proposed.hex)!,
       allows ? addressed : DenyHead.deny,
-      utf8.encode('a line for a person\n${jsonEncode(json)}\n'),
+      utf8.encode('${jsonEncode(json)}\n'),
     ).encode(),
     PlaceInTrajectory.parse,
   );
