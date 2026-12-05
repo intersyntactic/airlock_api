@@ -52,6 +52,59 @@ abstract interface class WritesPinnedBodyReplyRequests
   Set<({Origin origin, WebPath path})> get addresses;
 }
 
+/// How a person's press of Close on a reply's card went, as the card shows
+/// it afterwards.
+enum ClosePressResult {
+  /// The trajectory closed.
+  closed,
+
+  /// The close was refused because the trajectory the card names was not
+  /// the one open at its address: it had already closed, it belongs to
+  /// another address, or nothing was open there. These can't be told
+  /// apart, so the card must not say the trajectory is closed.
+  notOpenAtAddress,
+
+  /// No decision on the press came within the airlock's time limit; the
+  /// card offers the close again. A decision that comes later can still
+  /// make it [closed].
+  noDecisionInTime,
+}
+
+/// Writes the body of the edit that redraws a reply's last card to show how
+/// a press of its Close went, and reads back whether the edit took.
+///
+/// Only the body is this writer's. The airlock sends the edit to the
+/// reply's last recorded [PostedMessage], the one carrying Close, on the
+/// endpoint and as the sign-in that reply was granted, so no writer can aim
+/// an edit at another message. The airlock calls [draw] only with what the
+/// logbook recorded for that reply, so an edit carries only what the reply
+/// it edits could carry.
+///
+/// Only for endpoints of kind [E], a [RepliesUnderWebAddress] such as
+/// Teams', whose writer already draws the body of each post. A pinned-body
+/// endpoint's edit is built by its vocabulary, as its posts are, so no
+/// writer of one compiles.
+abstract interface class WritesCloseCardEditBodies<
+  E extends RepliesUnderWebAddress
+> {
+  /// The body that redraws the last card of the reply of [content] in
+  /// [trajectory] to show [result]: the card it was posted as, with the
+  /// close offer replaced. [trajectory] is the one the reply came from, as
+  /// the trusted side knows it, for a card that offers the close again.
+  RequestBody draw(
+    TrajectoryId trajectory,
+    ReplyContent content,
+    ClosePressResult result,
+  );
+
+  /// Whether the edit took, read from its [response]: [Ran] when it did;
+  /// [NothingRan] only when the response itself says nothing changed, such
+  /// as a 4xx, with its error as `why`; [StoppedPartway] with `done` null
+  /// when it can't be told, such as a 5xx or a body that won't parse, since
+  /// the edit may have taken.
+  Outcome<void> edited(WebResponse response);
+}
+
 /// Writes the content of a reply that a driver sends, such as a WhatsApp
 /// linked device, rather than the airlock as web requests.
 ///
