@@ -232,6 +232,15 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       entry: _entryId(json, 'entry', '$field.unreadableRules'),
     );
   }),
+  ('mayHaveRunBefore', final body) => _at('$field.mayHaveRunBefore', () {
+    final at = '$field.mayHaveRunBefore';
+    final json = _object(at, body);
+    _exactly(at, json, const {'target', 'previous'});
+    return MayHaveRunBefore(
+      _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
+      previous: _entryId(json, 'previous', at),
+    );
+  }),
   ('refusedByRules', final String why) => RefusedByRules(why),
   ('refusedByPerson', final String why) => RefusedByPerson(why),
   ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
@@ -271,3 +280,21 @@ void _exactly(String field, JsonObject json, Set<String> keys) {
     throw FormatException('$field: unexpected $unexpected');
   }
 }
+
+/// [raw] read back as `_whatAnActionChangesToJson` wrote it.
+WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
+    // wire-ok: reads the case name a recorded decision's JSON carries
+    switch (_soleCase(raw, field, const {})) {
+      ('origin', final value) => ChangesAtOrigin(
+        decodeOrigin(value, '$field.origin'),
+      ),
+      ('program', final String value) => ChangesThroughProgram(
+        ProgramName.parse(value) ??
+            (throw FormatException('$field.program: not a program')),
+      ),
+      ('program', _) => throw FormatException('$field.program: not a string'),
+      ('file', final value) => ChangesFileAt(
+        decodeRelativePath(value, '$field.file'),
+      ),
+      (final other, _) => throw FormatException('$field: not a case: $other'),
+    };
