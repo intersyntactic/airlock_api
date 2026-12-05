@@ -1,24 +1,26 @@
 part of 'action.dart';
 
 /// Writes the web requests that post a reply to an endpoint of kind [E],
-/// and reads back what each one posted. Pure: it holds no secret and sends
-/// nothing, so the web requests driver knows nothing of the chat service.
+/// one whose address confines the conversation, such as Teams', and reads
+/// back what each one posted. Pure: it holds no secret and sends nothing, so
+/// the web requests driver knows nothing of the chat service.
 ///
 /// The airlock decides on the whole [ReplyContent], its footer included,
-/// and on the endpoint. Every request [draw] writes must be one that
-/// endpoint admits, which the airlock checks before any is sent: its
-/// address, and for [RepliesWithPinnedBodyFields] its body too. It carries
-/// no sign-in: the airlock sets the one it granted. How the text is split
-/// into messages the service will take is this writer's, so one reply may
-/// be several requests, sent in order.
+/// and on the endpoint. Every request [draw] writes must be at an address
+/// that endpoint admits, which the airlock checks before any is sent. It
+/// carries no sign-in: the airlock sets the one it granted. How the text is
+/// split into messages the service will take is this writer's, so one reply
+/// may be several requests, sent in order.
 ///
 /// [posted] returns the id the service gave the message, never a
 /// [PostedMessage]: that is made from the endpoint the airlock granted, so
 /// the logbook's conversation is the grant's, never the writer's.
 ///
-/// Only a [WebReplyEndpoint] has an address a web request can go to; a
-/// reply a driver sends is written by [WritesReplyContentForDriver].
-abstract interface class WritesReplyRequests<E extends WebReplyEndpoint> {
+/// A [RepliesWithPinnedBodyFields] endpoint's requests are the airlock's to
+/// build, so its writer is a [WritesPinnedBodyReplyRequests], which draws
+/// only text; a reply a driver sends is written by
+/// [WritesReplyContentForDriver].
+abstract interface class WritesReplyRequests<E extends RepliesUnderWebAddress> {
   /// The requests that post [content] to [to], in the order they are to be
   /// sent. [trajectory] is the one replying, as the trusted side knows it,
   /// for anything in the reply that answers back to it, such as a button to
@@ -31,25 +33,47 @@ abstract interface class WritesReplyRequests<E extends WebReplyEndpoint> {
 
   /// What one of [draw]'s requests posted, read from its [response]: [Ran]
   /// with the id the service gave the message; [NothingRan] only when the
-  /// response itself says nothing posted, such as Slack's `"ok": false` or
-  /// a 4xx, with its error as `why`; [StoppedPartway] with `done` null when
-  /// it can't be told, such as a 5xx or a body that won't parse, since the
-  /// message may have posted.
+  /// response itself says nothing posted, such as a 4xx, with its error as
+  /// `why`; [StoppedPartway] with `done` null when it can't be told, such as
+  /// a 5xx or a body that won't parse, since the message may have posted.
   Outcome<ServerAssignedMessageId> posted(WebResponse response);
 }
 
-/// A [WritesReplyRequests] for endpoints that take every reply at one
-/// address and name the conversation in the body, such as Slack's and
-/// WhatsApp's.
+/// Splits a reply to an endpoint that takes every reply at one address and
+/// names the conversation in the body, such as Slack's, into the text of
+/// each message, and reads back what each one posted.
+///
+/// It writes no request. The airlock builds each one: a POST to the
+/// endpoint's origin and path whose body is the endpoint's
+/// [PinnedBodyFields.replyBody] of one piece, its pins and that text and
+/// nothing else, so no writer can aim a reply at another conversation or
+/// add a field to it.
 ///
 /// Several services can share this endpoint kind, so the airlock picks the
 /// writer by the endpoint's address: each writer names the [addresses] it
 /// writes to, and no two writers given to one airlock may name the same one.
-abstract interface class WritesPinnedBodyReplyRequests
-    implements WritesReplyRequests<RepliesWithPinnedBodyFields> {
+abstract interface class WritesPinnedBodyReplyRequests {
   /// The addresses this writer's replies are sent to, such as
   /// `https://slack.com` with `/api/chat.postMessage`.
   Set<({Origin origin, WebPath path})> get addresses;
+
+  /// [content] as the text of each message to post to [to], in order,
+  /// each within the service's limits. Never empty: the airlock refuses an
+  /// empty list as [NothingRan], before anything is sent. [trajectory] is
+  /// the one replying, as the trusted side knows it.
+  List<ReplyText> draw(
+    RepliesWithPinnedBodyFields to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  );
+
+  /// What one of the airlock's requests posted, read from its [response]:
+  /// [Ran] with the id the service gave the message; [NothingRan] only when
+  /// the response itself says nothing posted, such as Slack's
+  /// `"ok": false` or a 4xx, with its error as `why`; [StoppedPartway] with
+  /// `done` null when it can't be told, such as a 5xx or a body that won't
+  /// parse, since the message may have posted.
+  Outcome<ServerAssignedMessageId> posted(WebResponse response);
 }
 
 /// How a person's press of Close on a reply's card went, as the card shows

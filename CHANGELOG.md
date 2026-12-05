@@ -2,7 +2,24 @@
 
 ## 0.31.0
 
-Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
+Breaking, wire included: on the web_address 0.2 line, with
+is_web_address_vocabulary ^0.2.0, is_web_request_vocabulary ^0.4.2 (was
+^0.1.1), is_conversation_vocabulary ^0.5.0, is_outcome_vocabulary ^0.2.0,
+is_model_vocabulary ^0.6.0, is_program_request_vocabulary ^0.3.0,
+is_file_request_vocabulary ^0.5.0 and is_relative_path_vocabulary ^0.2.1.
+
+- `ModelCallNamingRequestEntry` is `ModelRequestEntryId`: it holds only
+  the id of the `ModelRequestFromPieces` logbook entry. Its JSON is
+  unchanged.
+- `WritesPinnedBodyReplyRequests` writes no request: its `draw` returns
+  the text of each message, a `List<ReplyText>`, and the airlock builds
+  each POST with the endpoint's `PinnedBodyFields.replyBody`, its pins and
+  that text and nothing else. It no longer implements
+  `WritesReplyRequests`, which is now only for a `RepliesUnderWebAddress`
+  endpoint, so a writer that drafts a pinned-body request doesn't compile.
+- The outcome of each file and program action is written by its type's
+  own `toJson` and read by its `fromJson`, and an outcome by
+  `Outcome.toJson` and `Outcome.fromJson`.
 
 - A `MakeWebRequests` proposal's requests carry no headers: a body is a
   `RequestBody`, text with its `ContentType`. The airlock's own header
@@ -41,8 +58,9 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   only the body of the edit that redraws the reply's last card to show
   it, drawn from the trajectory, the recorded `ReplyContent` and the
   result, and reads back whether the edit took. No writer for a
-  pinned-body endpoint compiles: its edit is its vocabulary's to build. The airlock aims the edit at the reply's last recorded
-  `PostedMessage`, so no writer names where it goes.
+  pinned-body endpoint compiles: its edit is its vocabulary's to build.
+  The airlock aims the edit at the reply's last recorded `PostedMessage`,
+  so no writer names where it goes.
 - `MayHaveRunBefore(target, previous:)`, a new `DenialReason`: an earlier
   action that changed `target` stopped partway, in the outcome `previous`,
   so nothing may change `target` again on that trajectory without a
@@ -56,8 +74,8 @@ Breaking, wire included: is_web_request_vocabulary ^0.2.0 (was ^0.1.1).
   `ChangingRequests`: never empty and never a GET, made by
   `ChangingRequests.of`, which returns null otherwise.
 - `WritesReplyRequests.draw` still returns `ProposedRequest`s, so a reply
-  writer builds them the 0.2 way: `ProposedRequest.change` with a
-  `RequestBody`, and no headers.
+  writer under a web address builds them with `ProposedRequest.change`
+  and a `RequestBody`, and no headers.
 - `WebResponse` is the vocabulary's sealed type, so a fetch's or a
   request's output reads back as `SuccessfulResponse`,
   `RedirectNotFollowedResponse` or `UnsuccessfulResponse`.
