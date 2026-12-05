@@ -44,7 +44,7 @@ final reaches = <Reach>[
     ])!,
   ),
   CallsTheModel(
-    ModelCallNamingRequestEntry(request: fixtureEntryId('a model request')),
+    ModelRequestEntryId(request: fixtureEntryId('a model request')),
   ),
   Reads(RelativePath('report.docx'), as: ReadsAs.bytes),
   FetchesFromWeb(
@@ -66,10 +66,10 @@ final reaches = <Reach>[
 final ownSlack = RepliesWithPinnedBodyFields.at(
   origin: Origin.parse('https://slack.com')!,
   path: WebPath.parse('/api/chat.postMessage')!,
-  pinned: PinnedBodyFields.of({
-    'channel': 'C123',
-    'thread_ts': '1700000000.000100',
-  })!,
+  pinned: PinnedBodyFields.pinning({
+    BodyFieldName.parse('channel')!: 'C123',
+    BodyFieldName.parse('thread_ts')!: '1700000000.000100',
+  }, textField: BodyFieldName.parse('text')!)!,
 )!;
 
 final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
@@ -893,11 +893,7 @@ void main() {
             {'rule': 'none'},
           ],
           'grantedReply': {
-            'to': {
-              'case': 'in-slack-conversation',
-              'origin': 'https://slack.com',
-              'channel': 'C123',
-            },
+            'to': encodeReplyEndpoint(ownSlack),
             'asSignIn': 'hart-bot',
           },
         },
@@ -907,13 +903,7 @@ void main() {
         'decision',
         {
           'allow': true,
-          'grantedReply': {
-            'to': {
-              'case': 'in-slack-conversation',
-              'origin': 'https://slack.com',
-              'channel': 'C123',
-            },
-          },
+          'grantedReply': {'to': encodeReplyEndpoint(ownSlack)},
         },
         'decided.decision.grantedReply.asSignIn',
       ),

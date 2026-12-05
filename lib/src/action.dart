@@ -202,12 +202,14 @@ sealed class Program<I, O> {
   /// [outcome] as the airlock writes it in an
   /// [outcomeOfProposedActionKind] logbook entry, by this program's codec.
   Object? outcomeToJson(Outcome<O> outcome) =>
-      encodeOutcome(outcome, _wire.outputToJson);
+      outcome.toJson(_wire.outputToJson);
 
   /// [json], as [outcomeToJson] wrote it, read back. Throws a
   /// [FormatException] naming the field.
-  Outcome<O> outcomeFromJson(Object? json) =>
-      decodeOutcome(json, _wire.outputFromJson);
+  Outcome<O> outcomeFromJson(Object? json) => Outcome.fromJson(
+    json,
+    (output) => _wire.outputFromJson(output, 'output'),
+  );
 
   /// How this program, its input and its output travel between the agent
   /// loop and the airlock.
@@ -244,7 +246,7 @@ abstract interface class CarriesOutEachProgram {
   /// [call] sent as the sign-in, model and effort [granted] names: the
   /// call names none of them.
   Future<Outcome<ModelReply>>? askTheModel(
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     CallSettingsGranted granted,
   );
 
@@ -274,12 +276,12 @@ final class ReadFile extends Program<RelativePath, ReadResult> {
   ) => by.readFile(path);
 
   @override
-  _Wire<RelativePath, ReadResult> get _wire => const _Wire(
+  _Wire<RelativePath, ReadResult> get _wire => _Wire(
     {'program': 'read'},
-    inputToJson: encodeRelativePath,
-    inputFromJson: decodeRelativePath,
-    outputToJson: encodeReadResult,
-    outputFromJson: decodeReadResult,
+    inputToJson: (path) => path.toJson(),
+    inputFromJson: _namingField(RelativePath.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(ReadResult.fromJson),
   );
 }
 
@@ -303,12 +305,12 @@ final class ReadFileBytes extends Program<RelativePath, BytesReadResult> {
   ) => by.readFileBytes(path);
 
   @override
-  _Wire<RelativePath, BytesReadResult> get _wire => const _Wire(
+  _Wire<RelativePath, BytesReadResult> get _wire => _Wire(
     {'program': 'read-bytes'},
-    inputToJson: encodeRelativePath,
-    inputFromJson: decodeRelativePath,
-    outputToJson: encodeBytesReadResult,
-    outputFromJson: decodeBytesReadResult,
+    inputToJson: (path) => path.toJson(),
+    inputFromJson: _namingField(RelativePath.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(BytesReadResult.fromJson),
   );
 }
 
@@ -330,12 +332,12 @@ final class WriteFile extends Program<FileText, Wrote> {
   ) => by.writeFile(file);
 
   @override
-  _Wire<FileText, Wrote> get _wire => const _Wire(
+  _Wire<FileText, Wrote> get _wire => _Wire(
     {'program': 'write'},
-    inputToJson: encodeFileText,
-    inputFromJson: decodeFileText,
-    outputToJson: encodeWrote,
-    outputFromJson: decodeWrote,
+    inputToJson: (file) => file.toJson(),
+    inputFromJson: _namingField(FileText.fromJson),
+    outputToJson: (wrote) => wrote.toJson(),
+    outputFromJson: _namingField(Wrote.fromJson),
   );
 }
 
@@ -368,10 +370,10 @@ final class Executable extends Program<Args, ExecResult> {
   @override
   _Wire<Args, ExecResult> get _wire => _Wire(
     {'program': 'start', 'executable': program.value},
-    inputToJson: encodeArgs,
-    inputFromJson: decodeArgs,
-    outputToJson: encodeExecResult,
-    outputFromJson: decodeExecResult,
+    inputToJson: (args) => args.toJson(),
+    inputFromJson: _namingField(Args.fromJson),
+    outputToJson: (result) => result.toJson(),
+    outputFromJson: _namingField(ExecResult.fromJson),
   );
 
   /// By [program], so a rule naming a program matches every action that
@@ -561,20 +563,19 @@ final class WebFetch {
 /// missing, on another chain, or not joining to its hash refuses the call
 /// before the driver is reached. The whole [ModelReply] is the outcome,
 /// written once.
-final class AskTheModel
-    extends Program<ModelCallNamingRequestEntry, ModelReply> {
+final class AskTheModel extends Program<ModelRequestEntryId, ModelReply> {
   const AskTheModel();
 
   @override
   String get name => 'model';
 
   @override
-  Reach reachOf(ModelCallNamingRequestEntry call) => CallsTheModel(call);
+  Reach reachOf(ModelRequestEntryId call) => CallsTheModel(call);
 
   @override
   Future<Outcome<ModelReply>>? carriedOutBy(
     CarriesOutEachProgram by,
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     Allow allowed,
   ) => switch (allowed.grantedCall) {
     final granted? => by.askTheModel(call, granted),
@@ -582,7 +583,7 @@ final class AskTheModel
   };
 
   @override
-  _Wire<ModelCallNamingRequestEntry, ModelReply> get _wire => const _Wire(
+  _Wire<ModelRequestEntryId, ModelReply> get _wire => const _Wire(
     {'program': 'model'},
     inputToJson: _modelCallToJson,
     inputFromJson: _modelCallFromJson,
@@ -599,22 +600,22 @@ ModelReply _modelReplyFromJson(Object? json, String field) =>
 /// A model call a loop proposes: the [ModelRequestFromPieces] entry,
 /// written on its trajectory's chain before this, that holds exactly what
 /// is sent. What it goes out as is the airlock's to grant.
-final class ModelCallNamingRequestEntry {
-  const ModelCallNamingRequestEntry({required this.request});
+final class ModelRequestEntryId {
+  const ModelRequestEntryId({required this.request});
 
   /// The [ModelRequestFromPieces] entry.
   final EntryId request;
 }
 
-Object? _modelCallToJson(ModelCallNamingRequestEntry call) => {
+Object? _modelCallToJson(ModelRequestEntryId call) => {
   'request': call.request.hex,
 };
 
-ModelCallNamingRequestEntry _modelCallFromJson(Object? input, String field) {
+ModelRequestEntryId _modelCallFromJson(Object? input, String field) {
   final json = _object(field, input);
   return _at(field, () {
     _exactly(field, json, const {'request'});
-    return ModelCallNamingRequestEntry(
+    return ModelRequestEntryId(
       request:
           EntryId.parse(json.string('request')) ??
           (throw FormatException('$field.request: not an entry id')),
@@ -709,7 +710,7 @@ final class RepliesToOwnConversation extends Reach {
 final class CallsTheModel extends Reach {
   const CallsTheModel(this.call);
 
-  final ModelCallNamingRequestEntry call;
+  final ModelRequestEntryId call;
 }
 
 /// What the airlock decided about one action.

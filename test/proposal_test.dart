@@ -46,7 +46,7 @@ final class _NamesEachMethod implements CarriesOutEachProgram {
 
   @override
   Future<Outcome<ModelReply>> askTheModel(
-    ModelCallNamingRequestEntry call,
+    ModelRequestEntryId call,
     CallSettingsGranted granted,
   ) async => const NothingRan('askTheModel');
 
@@ -111,7 +111,7 @@ final _each =
       ),
       _one(
         Program.askTheModel,
-        ModelCallNamingRequestEntry(request: fixtureEntryId('the request')),
+        ModelRequestEntryId(request: fixtureEntryId('the request')),
         'askTheModel',
       ),
       _one(
