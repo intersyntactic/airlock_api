@@ -143,7 +143,7 @@ final class ProposalToDecide implements ReadToDecide {
   AirlockDecisionOnAction decided({
     required DateTime validUntil,
     required Blocked blocked,
-    required DriverPoolName? Function(ModelSignInName signIn) modelPoolOf,
+    required ModelPool? Function(ModelSignInName signIn) modelPoolOf,
     required ReadRuling Function(Reads reach) onRead,
     required WriteRuling Function(Writes reach) onWrite,
     required StartRuling Function(Starts reach) onStart,
@@ -215,12 +215,7 @@ final class ProposalToDecide implements ReadToDecide {
               validUntil: validUntil,
               reliedOn: reliedOn,
             ),
-            null => deny(
-              const GrantDoesNotFit(
-                'a redirect rule can not be granted to its request',
-              ),
-              reliedOn,
-            ),
+            null => deny(const RedirectRuleDoesNotFit(), reliedOn),
           },
       },
       FetchesFromWeb(:final fetch) => switch (onFetch(reach)) {
@@ -232,36 +227,26 @@ final class ProposalToDecide implements ReadToDecide {
               validUntil: validUntil,
               reliedOn: reliedOn,
             ),
-            null => deny(
-              const GrantDoesNotFit(
-                'the redirect rule can not be granted to the fetch',
-              ),
-              reliedOn,
-            ),
+            null => deny(const RedirectRuleDoesNotFit(), reliedOn),
           },
       },
       CallsTheModel(:final call) => switch (onModelCall(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantModelCall(:final settings, :final reliedOn) =>
-          switch (switch (modelPoolOf(settings.settings.signIn)) {
-            final name? => ModelPool.named(name),
-            null => null,
-          }) {
-            final pool? => AllowedModelCall._(
-              call,
-              settings,
-              pool: pool,
-              validUntil: validUntil,
-              reliedOn: reliedOn,
-            ),
-            null => deny(
-              GrantDoesNotFit(
-                'no model driver serves the sign-in '
-                '${settings.settings.signIn.name}',
-              ),
-              reliedOn,
-            ),
-          },
+        GrantModelCall(:final settings, :final reliedOn) => switch (modelPoolOf(
+          settings.settings.signIn,
+        )) {
+          final pool? => AllowedModelCall._(
+            call,
+            settings,
+            pool: pool,
+            validUntil: validUntil,
+            reliedOn: reliedOn,
+          ),
+          null => deny(
+            NoModelDriverForSignIn(settings.settings.signIn),
+            reliedOn,
+          ),
+        },
       },
       RepliesToOwnConversation(:final content) => switch (trajectory.reply) {
         null => deny(const RefusedByRules('no reply endpoint'), const []),
@@ -279,15 +264,11 @@ final class ProposalToDecide implements ReadToDecide {
                   validUntil: validUntil,
                   reliedOn: reliedOn,
                 ),
-                null => deny(
-                  GrantDoesNotFit(switch (reply) {
-                    ThroughDriverEndpoint() =>
-                      'no driver sends a reply to this endpoint',
-                    UnderWebAddressWithWriter() || PinnedBodyWithWriter() =>
-                      'the reply can not be sent to its endpoint as drawn',
-                  }),
-                  reliedOn,
-                ),
+                null => deny(switch (reply) {
+                  ThroughDriverEndpoint() => const NoDriverForReplyEndpoint(),
+                  UnderWebAddressWithWriter() ||
+                  PinnedBodyWithWriter() => const ReplyDoesNotFitEndpoint(),
+                }, reliedOn),
               },
           },
       },
@@ -334,9 +315,12 @@ Decision _blockedOrAsRuled(
 ) {
   if (ruled is Deny) return ruled;
   final changes = changesOf(ruled);
+  // The entry's own target, so the deny describes the earlier action.
   WhatAnActionChanges? met(BlockingEntry entry) {
     for (final change in changes) {
-      if (entry.targets.any((target) => target.blocks(change))) return change;
+      for (final target in entry.targets) {
+        if (target.blocks(change)) return target;
+      }
     }
     return null;
   }

@@ -819,14 +819,47 @@ final class WaitsOn extends DenialReason {
       'once it has';
 }
 
-/// The rules allowed it, but what they granted can't be bound to it, so
-/// nothing is sent: a redirect rule its request can't follow, or call
-/// settings whose sign-in no model driver serves. [why] says which.
-final class GrantDoesNotFit extends DenialReason {
-  const GrantDoesNotFit(this.why);
+/// The rules allowed it, but what they granted can't be bound to it or
+/// sent, so nothing is. Each case's [why] is fixed text: it names nothing
+/// from the grant, since the model is told it.
+sealed class GrantDoesNotFit extends DenialReason {
+  const GrantDoesNotFit();
+}
+
+/// No model driver serves [signIn], the sign-in the granted settings go
+/// as. [signIn] is kept for the record, never told the model.
+final class NoModelDriverForSignIn extends GrantDoesNotFit {
+  const NoModelDriverForSignIn(this.signIn);
+
+  final ModelSignInName signIn;
 
   @override
-  final String why;
+  String get why => 'no model driver serves the sign-in it would go as';
+}
+
+/// A granted redirect rule can't be bound to its request or fetch.
+final class RedirectRuleDoesNotFit extends GrantDoesNotFit {
+  const RedirectRuleDoesNotFit();
+
+  @override
+  String get why => 'a redirect rule can not be granted to its request';
+}
+
+/// The reply, as its endpoint's writer drew it, can't be sent to that
+/// endpoint.
+final class ReplyDoesNotFitEndpoint extends GrantDoesNotFit {
+  const ReplyDoesNotFitEndpoint();
+
+  @override
+  String get why => 'the reply can not be sent to its endpoint as drawn';
+}
+
+/// No driver sends a reply to the trajectory's endpoint.
+final class NoDriverForReplyEndpoint extends GrantDoesNotFit {
+  const NoDriverForReplyEndpoint();
+
+  @override
+  String get why => 'no driver sends a reply to this endpoint';
 }
 
 /// What an action changes outside the station: what a trajectory may not
@@ -853,18 +886,15 @@ sealed class WhatAnActionChanges {
   };
 
   /// Whether this, a target an earlier action may have changed, blocks a
-  /// proposed action that would change [proposed]: when they're equal, or
-  /// when one is [ChangesAtAnyOrigin] and the other changes at an origin.
+  /// proposed action that would change [proposed]: when they're equal, when
+  /// either is [ChangesAnything], or when one is [ChangesAtAnyOrigin] and
+  /// the other changes at an origin.
   ///
-  /// [ChangesAnything] goes one way. As this, the blocked target, it blocks
-  /// every change, since a program that stopped partway may have changed
-  /// anything. As [proposed], it blocks nothing by itself: a start is
-  /// blocked only through its own program target. The block exists to stop
-  /// a repeat of something that may already have happened, and starting a
-  /// program doesn't repeat a web request or a write.
+  /// [ChangesAnything] meets every target both ways: a program's effects
+  /// aren't confined, since it can change any file or open any socket, so
+  /// a start overlaps every change, earlier or proposed.
   bool blocks(WhatAnActionChanges proposed) => switch ((this, proposed)) {
-    (ChangesAnything(), _) => true,
-    (_, ChangesAnything()) => false,
+    (ChangesAnything(), _) || (_, ChangesAnything()) => true,
     (ChangesAtAnyOrigin(), ChangesAtAnyOrigin() || ChangesAtOrigin()) ||
     (ChangesAtOrigin(), ChangesAtAnyOrigin()) => true,
     _ => this == proposed,

@@ -316,9 +316,29 @@ AllowedBy _allowedByFromJson(Object? raw, String field) =>
 DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   raw,
   field,
-  const {'noRulesEntry'},
+  const {
+    'noRulesEntry',
+    'redirectRuleDoesNotFit',
+    'replyDoesNotFitEndpoint',
+    'noDriverForReplyEndpoint',
+  },
 )) {
   ('noRulesEntry', _) => const NoRulesEntry(),
+  ('redirectRuleDoesNotFit', _) => const RedirectRuleDoesNotFit(),
+  ('replyDoesNotFitEndpoint', _) => const ReplyDoesNotFitEndpoint(),
+  ('noDriverForReplyEndpoint', _) => const NoDriverForReplyEndpoint(),
+  ('noModelDriverForSignIn', final body) => _at(
+    '$field.noModelDriverForSignIn',
+    () {
+      final at = '$field.noModelDriverForSignIn';
+      final json = _object(at, body);
+      _exactly(at, json, const {'signIn'});
+      return NoModelDriverForSignIn(
+        ModelSignInName.parse(json.string('signIn')) ??
+            (throw FormatException('$at.signIn: not a model sign-in')),
+      );
+    },
+  ),
   ('noRowCovers', final body) => _at('$field.noRowCovers', () {
     final json = _object('$field.noRowCovers', body);
     _exactly('$field.noRowCovers', json, const {'rules'});
@@ -359,11 +379,11 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       allow: _entryId(json, 'allow', at),
     );
   }),
-  ('grantDoesNotFit', final String why) => GrantDoesNotFit(why),
   ('refusedByRules', final String why) => RefusedByRules(why),
   ('refusedByPerson', final String why) => RefusedByPerson(why),
-  ('refusedByRules' || 'refusedByPerson' || 'grantDoesNotFit', _) =>
-    throw FormatException('$field: its words are not a string'),
+  ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
+    '$field: its words are not a string',
+  ),
   (final other, _) => throw FormatException('$field: not a case: $other'),
 };
 

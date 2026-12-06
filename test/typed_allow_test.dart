@@ -111,8 +111,10 @@ ProposalToDecide proposalOf<I, O>(
 };
 
 /// The model driver for the one sign-in this test deploys one for.
-DriverPoolName? modelPools(ModelSignInName signIn) =>
-    signIn.name == 'nick-claude-team' ? claudeCodeDriver : null;
+ModelPool? modelPools(ModelSignInName signIn) =>
+    signIn.name == 'nick-claude-team'
+    ? ModelPool.named(claudeCodeDriver)
+    : null;
 
 /// [proposal] decided with every callback granting, unless given.
 AirlockDecisionOnAction decide(
@@ -123,7 +125,7 @@ AirlockDecisionOnAction decide(
   WebRequestsRuling? web,
   FetchRuling? fetch,
   ModelCallRuling? model,
-  DriverPoolName? Function(ModelSignInName signIn)? modelPoolOf,
+  ModelPool? Function(ModelSignInName signIn)? modelPoolOf,
 }) => proposal.decided(
   validUntil: until,
   blocked: blocked ?? {},
@@ -157,17 +159,14 @@ List<ProposalToDecide> eachCase() => [
   proposalOf(Program.replyToOwnConversation, content, reply: toSlack),
 ];
 
-/// [d] read back from its own entry body.
-AirlockDecisionOnAction throughBody(
-  AirlockDecisionOnAction d, {
-  DriverPool? servedBy,
-}) =>
-    AirlockDecisionOnAction.fromEntryBody(d.toEntryBody(), servedBy: servedBy);
+/// [d] read back from its own entry body, as the airlock's history reads it.
+AirlockDecisionOnAction throughBody(AirlockDecisionOnAction d) =>
+    AirlockDecisionOnAction.readFromHistory(d.toEntryBody());
 
 /// Why [body] is refused; null when it reads.
-String? whyNot(Uint8List body, {DriverPool? servedBy}) {
+String? whyNot(Uint8List body) {
   try {
-    AirlockDecisionOnAction.fromEntryBody(body, servedBy: servedBy);
+    AirlockDecisionOnAction.readFromHistory(body);
     return null;
   } on FormatException catch (e) {
     return e.message;
@@ -314,7 +313,7 @@ void main() {
     ];
     for (final d in decisions) {
       final body = d.toEntryBody();
-      final back = AirlockDecisionOnAction.fromEntryBody(body);
+      final back = AirlockDecisionOnAction.readFromHistory(body);
       expect(back.toEntryBody(), body, reason: d.describe());
       expect(back.trajectoryId, trajectoryId);
       expect(back.place, place);
@@ -355,25 +354,42 @@ void main() {
     expect([for (final r in web.granted.requests) r.by], [byRow, byRow]);
   });
 
-  test('a driver reads only an allow addressed to its own pool, and no '
-      'deny', () {
+  test("a driver's read returns only an allow addressed to its own pool; "
+      'a deny or another pool is nothing for it, not a throw', () {
     final write = decide(proposalOf(Program.write, notes));
-    expect(
-      throughBody(write, servedBy: FilePool(suit)).decision,
-      isA<AllowedWrite>(),
+    final forFiles = AirlockDecisionOnAction.readForDriverPool(
+      write.toEntryBody(),
+      FilePool(suit),
     );
     expect(
-      whyNot(write.toEntryBody(), servedBy: FilePool(otherSuit)),
-      'decided: addressed to file-driver-suit-1, not file-driver-suit-2',
+      switch (forFiles) {
+        ForThisPool(:final allow, :final entry) => (
+          allow.runtimeType,
+          entry.proposed,
+        ),
+        NotForThisPool() => null,
+      },
+      (AllowedWrite, write.proposed),
     );
-    expect(
-      whyNot(write.toEntryBody(), servedBy: WebPool.web),
-      'decided: addressed to file-driver-suit-1, not web-driver',
-    );
+    for (final pool in <DriverPool>[
+      FilePool(otherSuit),
+      ProgramPool(suit),
+      WebPool.web,
+      ModelPool.named(claudeCodeDriver)!,
+    ]) {
+      expect(
+        AirlockDecisionOnAction.readForDriverPool(write.toEntryBody(), pool),
+        isA<NotForThisPool>(),
+        reason: '$pool',
+      );
+    }
     final model = decide(proposalOf(Program.askTheModel, modelCall));
     expect(
-      throughBody(model, servedBy: ModelPool.named(claudeCodeDriver)).decision,
-      isA<AllowedModelCall>(),
+      AirlockDecisionOnAction.readForDriverPool(
+        model.toEntryBody(),
+        ModelPool.named(claudeCodeDriver)!,
+      ),
+      isA<ForThisPool>(),
     );
     final denied = decide(
       proposalOf(Program.write, notes),
@@ -382,8 +398,19 @@ void main() {
       },
     );
     expect(
-      whyNot(denied.toEntryBody(), servedBy: FilePool(suit)),
-      'decided: a deny, which no driver takes',
+      AirlockDecisionOnAction.readForDriverPool(
+        denied.toEntryBody(),
+        FilePool(suit),
+      ),
+      isA<NotForThisPool>(),
+    );
+    // Malformed bytes still throw.
+    expect(
+      () => AirlockDecisionOnAction.readForDriverPool(
+        Uint8List.fromList(utf8.encode('not a body')),
+        FilePool(suit),
+      ),
+      throwsFormatException,
     );
   });
 
@@ -448,18 +475,23 @@ void main() {
       proposalOf(Program.askTheModel, modelCall),
       modelPoolOf: (_) => null,
     ).decision;
-    expect(noDriver, isA<Deny>());
+    expect(switch (noDriver) {
+      Deny(reason: NoModelDriverForSignIn(:final signIn)) => signIn,
+      _ => null,
+    }, sonnet.signIn);
+    // The model is told no sign-in.
     expect(
-      (noDriver as Deny).reason, // cast-ok: checked above
-      isA<GrantDoesNotFit>(),
-    );
-    expect(noDriver.why, contains('nick-claude-team'));
-    // A deployment map naming a suit's file pool names no model driver.
-    final notAModelPool = decide(
-      proposalOf(Program.askTheModel, modelCall),
-      modelPoolOf: (_) => filePoolOf(suit),
-    ).decision;
-    expect(notAModelPool, isA<Deny>());
+      (noDriver as Deny).why,
+      isNot(contains('nick-claude-team')),
+    ); // cast-ok: checked above
+    // A file, program or web pool's name is no model driver's pool.
+    for (final name in [
+      filePoolOf(suit),
+      programPoolOf(suit),
+      WebPool.web.name,
+    ]) {
+      expect(ModelPool.named(name), isNull, reason: '$name');
+    }
   });
 
   test('a reply is drawn from its own content to the endpoint on record, as '
@@ -604,30 +636,44 @@ void main() {
       );
     });
 
-    test('a start is blocked only through its own program', () {
+    test('a start is blocked by any earlier change, partial or in flight', () {
       final start = proposalOf(Executable(git), const Args(['status']));
+      Object? blockedBy(Blocked blocked) =>
+          switch (decide(start, blocked: blocked).decision) {
+            Deny(reason: MayHaveRunBefore(:final target)) => target,
+            Deny(reason: WaitsOn(:final target)) => target,
+            _ => null,
+          };
       expect(
-        decide(
-          start,
-          blocked: {
-            StoppedPartwayAt(first, {file, ChangesAtOrigin(teams)}),
-            InFlight(inFlight, {const ChangesAtAnyOrigin()}),
-          },
-        ).decision,
-        isA<AllowedStart>(),
+        blockedBy({
+          StoppedPartwayAt(first, {file}),
+        }),
+        file,
       );
-      expect(switch (decide(
-        start,
-        blocked: {
-          StoppedPartwayAt(first, {ChangesThroughProgram(git)}),
-        },
-      ).decision) {
-        Deny(reason: MayHaveRunBefore(:final target)) => target,
-        _ => null,
-      }, ChangesThroughProgram(git));
+      expect(
+        blockedBy({
+          InFlight(inFlight, {ChangesAtOrigin(teams)}),
+        }),
+        ChangesAtOrigin(teams),
+      );
+      expect(decide(start, blocked: {}).decision, isA<AllowedStart>());
     });
 
-    test('ChangesAnything blocks every target and is blocked by none', () {
+    test("a deny names the blocking entry's target, not the proposed "
+        'change', () {
+      // A partial start blocks a write through its ChangesAnything.
+      expect(switch (writeUnder({
+        StoppedPartwayAt(first, {
+          ChangesThroughProgram(git),
+          const ChangesAnything(),
+        }),
+      })) {
+        Deny(reason: MayHaveRunBefore(:final target)) => target,
+        _ => null,
+      }, const ChangesAnything());
+    });
+
+    test('ChangesAnything meets every target, both ways', () {
       const anything = ChangesAnything();
       final targets = <WhatAnActionChanges>[
         file,
@@ -637,9 +683,7 @@ void main() {
         anything,
       ];
       expect([for (final t in targets) anything.blocks(t)], everyElement(true));
-      expect([
-        for (final t in targets.take(4)) t.blocks(anything),
-      ], everyElement(false));
+      expect([for (final t in targets) t.blocks(anything)], everyElement(true));
     });
 
     test('any origin blocks every origin, both ways, and no file', () {
@@ -749,7 +793,10 @@ void main() {
       MayHaveRunBefore(const ChangesAnything(), previous: admission),
       MayHaveRunBefore(const ChangesAtAnyOrigin(), previous: admission),
       WaitsOn(ChangesFileAt(notes.path), allow: admission),
-      const GrantDoesNotFit('a redirect rule can not be granted'),
+      NoModelDriverForSignIn(sonnet.signIn),
+      const RedirectRuleDoesNotFit(),
+      const ReplyDoesNotFitEndpoint(),
+      const NoDriverForReplyEndpoint(),
       NoRowCovers(rules: rules),
       const RefusedByPerson('stopped'),
     ]) {
@@ -764,6 +811,10 @@ void main() {
         (reason.runtimeType, reason.why, reason.by),
       );
       expect(back.reach, isA<Reads>());
+      if (back.reason case NoModelDriverForSignIn(:final signIn)) {
+        expect(signIn, sonnet.signIn);
+        expect(back.why, isNot(contains(signIn.name)));
+      }
     }
   });
 

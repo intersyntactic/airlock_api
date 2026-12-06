@@ -7,7 +7,7 @@ part of 'action.dart';
 /// the action was cut short.
 ///
 /// Made only by [ProposalToDecide.decided], or read back by
-/// [fromEntryBody].
+/// [readFromHistory] or [readForDriverPool].
 final class AirlockDecisionOnAction {
   const AirlockDecisionOnAction._(
     this.trajectoryId,
@@ -51,20 +51,39 @@ final class AirlockDecisionOnAction {
     ),
   ).encode();
 
+  /// [body] read back whole, as the airlock reads its own history: every
+  /// decision, allow or deny, to any pool. Not for a driver, which reads
+  /// with [readForDriverPool]. Throws a [FormatException] naming the part.
+  static AirlockDecisionOnAction readFromHistory(
+    Uint8List body, [
+    String field = 'decided',
+  ]) => _read(body, field);
+
+  /// [body] read by a driver serving [pool], its own configuration:
+  /// [ForThisPool] with the allow when it is addressed to [pool], and
+  /// [NotForThisPool] for a deny or an allow addressed to another pool,
+  /// which the driver skips. Throws a [FormatException] naming the part
+  /// only when [body] is malformed.
+  static ReadForDriverPool readForDriverPool(
+    Uint8List body,
+    DriverPool pool, [
+    String field = 'decided',
+  ]) {
+    final entry = _read(body, field);
+    return switch (entry.decision) {
+      final Allow<Object?> allow when allow.pool == pool => ForThisPool._(
+        entry,
+        allow,
+      ),
+      Allow<Object?>() || Deny() => const NotForThisPool._(),
+    };
+  }
+
   /// [body] read back as [toEntryBody] wrote it. The head is read only by
   /// is_logbook_format's [DecisionBody.parse]; after it comes exactly one
   /// line of JSON, each part checked as its type checks it, through the
   /// same validators the decision was built with.
-  ///
-  /// A driver passes the pool it serves as [servedBy], its own
-  /// configuration: an allow addressed to another pool, or a deny, is
-  /// refused. The airlock's history reader passes none and reads every
-  /// decision. Throws a [FormatException] naming the part.
-  static AirlockDecisionOnAction fromEntryBody(
-    Uint8List body, {
-    DriverPool? servedBy,
-    String field = 'decided',
-  }) {
+  static AirlockDecisionOnAction _read(Uint8List body, String field) {
     final parsed =
         DecisionBody.parse(body) ??
         (throw FormatException('$field: not a decision entry body'));
@@ -76,17 +95,6 @@ final class AirlockDecisionOnAction {
         parsed.head,
         '$field.decision',
       );
-      if (servedBy != null) {
-        switch (decision) {
-          case Deny():
-            throw FormatException('$field: a deny, which no driver takes');
-          case final Allow<Object?> allow when allow.pool != servedBy:
-            throw FormatException(
-              '$field: addressed to ${allow.pool}, not $servedBy',
-            );
-          case Allow<Object?>():
-        }
-      }
       return AirlockDecisionOnAction._(
         TrajectoryId.parse(json.string('trajectory')) ??
             (throw FormatException('$field.trajectory: not a trajectory')),
@@ -120,6 +128,26 @@ final class AirlockDecisionOnAction {
       'allow reply as ${granted.asSignIn.name} through $pool',
     Deny(:final reach, :final why) => 'deny ${_reachName(reach)}: $why',
   };
+}
+
+/// What a driver's read of a decision entry came to: [ForThisPool] or
+/// [NotForThisPool].
+sealed class ReadForDriverPool {
+  const ReadForDriverPool();
+}
+
+/// An allow addressed to the driver's own pool: [allow] is [entry]'s
+/// decision.
+final class ForThisPool extends ReadForDriverPool {
+  const ForThisPool._(this.entry, this.allow);
+
+  final AirlockDecisionOnAction entry;
+  final Allow<Object?> allow;
+}
+
+/// A deny, or an allow addressed to another pool: nothing for this driver.
+final class NotForThisPool extends ReadForDriverPool {
+  const NotForThisPool._();
 }
 
 /// [reach]'s program, by name, for [AirlockDecisionOnAction.describe].
@@ -304,7 +332,12 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
       'allow': allow.hex,
     },
   },
-  GrantDoesNotFit(:final why) => {'grantDoesNotFit': why},
+  NoModelDriverForSignIn(:final signIn) => {
+    'noModelDriverForSignIn': {'signIn': signIn.name},
+  },
+  RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
+  ReplyDoesNotFitEndpoint() => 'replyDoesNotFitEndpoint',
+  NoDriverForReplyEndpoint() => 'noDriverForReplyEndpoint',
   RefusedByRules(:final why) => {'refusedByRules': why},
   RefusedByPerson(:final why) => {'refusedByPerson': why},
 };

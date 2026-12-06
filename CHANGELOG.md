@@ -23,21 +23,26 @@ per kind of program, and the decision entry is what a driver runs.
   reply endpoint with its writer).
 - Pools are typed: `DriverPool` is a `FilePool(suit)`, `ProgramPool(suit)`,
   `WebPool.web` (`web-driver`: web requests, fetches and replies) or
-  `ModelPool`, named by a deployment map from sign-in to model driver that
+  `ModelPool`, from a deployment map from sign-in to model pool that
   `decided` takes as `modelPoolOf`. Each case fixes its kind of pool.
-  `fromEntryBody(body, servedBy:)` refuses a deny, or an allow addressed to
-  another pool.
+- Two readers replace `fromEntryBody`: `readForDriverPool(body, pool)`
+  requires the driver's pool and gives `ForThisPool` with the allow, or
+  `NotForThisPool` for a deny or another pool's allow, throwing only for
+  malformed bytes; `readFromHistory(body)`, for the airlock, gives every
+  decision.
 - New denial reasons: `WaitsOn` (an overlapping allow is in flight; propose
-  again later) and `GrantDoesNotFit` (the rules allowed what can't be bound
-  or sent: a redirect rule its request can't follow, a model sign-in no
-  driver serves, a reply through a driver, which none sends yet).
+  again later) and the sealed `GrantDoesNotFit` (the rules allowed what
+  can't be bound or sent): `NoModelDriverForSignIn` (the sign-in kept for
+  the record, never in `why`), `RedirectRuleDoesNotFit`,
+  `ReplyDoesNotFitEndpoint` and `NoDriverForReplyEndpoint`, each with fixed
+  `why` text.
 - Blocking: `decided` takes `Blocked`, a set of `StoppedPartwayAt` and
   `InFlight` entries, one per entry. A partial run gives `MayHaveRunBefore`,
-  then an allow in flight gives `WaitsOn`. `changesOf(Decision)` counts every
-  origin a redirect rule can reach (`ChangesAtAnyOrigin` for any public
-  site). A start also changes `ChangesAnything`, which blocks every target
-  but is blocked by none: a start is blocked only through its own program.
-  A reply changes nothing to block on.
+  then an allow in flight gives `WaitsOn`, each naming the blocking entry's
+  target. `changesOf(Decision)` counts every origin a redirect rule can
+  reach (`ChangesAtAnyOrigin` for any public site). A start also changes
+  `ChangesAnything`, which meets every target both ways, since a program's
+  effects aren't confined. A reply changes nothing to block on.
 - A start may be allowed by `AllowedByMakeup`, naming the admission entry.
 - The decision entry's JSON line is `{"trajectory", "place", "decision"}`.
   An allow's `decision` is one key naming its case; a deny's holds its
