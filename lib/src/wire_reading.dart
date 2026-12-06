@@ -35,117 +35,182 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
       _ => throw FormatException('$field: not a list'),
     };
 
-/// [json] as the decision on [reach], the reach recorded beside it, under
-/// [head], the lines the logbook read before it, which alone say allow or
-/// deny: an [AllowHead] is an allow addressed by it, and a [DenyHead] a
-/// deny. The JSON holds only what each carries.
-Decision _decisionFromJson(
-  JsonObject json,
-  Reach reach,
-  DecisionHead head,
-  String field,
-) => _at(field, () {
-  final reliedOn = [
-    for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
-      EntryId.parse(hex) ??
-          (throw FormatException('$field.reliedOn[$i]: not an entry id')),
-  ];
-  final AllowHead addressedTo;
-  switch (head) {
-    case DenyHead():
-      _exactly(field, json, const {'why', 'reliedOn'});
-      _noNulls(field, json);
-      return Deny(
-        _denialFromJson(json.raw('why'), '$field.why'),
-        reliedOn: reliedOn,
-      );
-    case final AllowHead allowHead:
-      addressedTo = allowHead;
-  }
-  {
-    _exactly(field, json, const {
-      'by',
-      'reliedOn',
-      'grantedRedirects',
-      'grantedReply',
-      'grantedCall',
-    });
-    _noNulls(field, json);
-    if (json.raw('grantedCall') case final call?) {
-      if (json.raw('by') != null ||
-          json.raw('grantedRedirects') != null ||
-          json.raw('grantedReply') != null) {
-        throw FormatException('$field: grants a model call and something else');
-      }
-      return Allow.toCallTheModel(
-        _callSettingsFromJson(call, '$field.grantedCall'),
-        addressedTo: addressedTo,
-        reliedOn: reliedOn,
-      );
-    }
-    final by = switch (json.raw('by')) {
-      null => null,
-      final raw => _allowedByFromJson(raw, '$field.by'),
+/// [raw] as the decision under [head], the lines the logbook read before
+/// it, which alone say allow or deny. Under a [DenyHead], the reach and
+/// why. Under an [AllowHead], one object whose one key names the case, its
+/// keys required and no others, rebuilt through the same validators it was
+/// decided with, and addressed to the head's pool only when that pool is of
+/// the case's kind.
+Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
+    switch (head) {
+      DenyHead() => _at(field, () {
+        final json = _object(field, raw);
+        _exactly(field, json, const {'reach', 'why', 'reliedOn'});
+        _noNulls(field, json);
+        return Deny._(
+          _reachFromJson(json.object('reach'), '$field.reach'),
+          _denialFromJson(json.raw('why'), '$field.why'),
+          _reliedOnFromJson(json, field),
+        );
+      }),
+      final AllowHead head => _allowFromJson(raw, head, field),
     };
-    final redirects = switch (json.listOrNull('grantedRedirects')) {
+
+/// [raw] as the allow [_decisionToJson] wrote under [head].
+Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
+  final (key, value) = _soleCase(raw, field, const {});
+  final at = '$field.$key';
+  return _at(at, () {
+    final json = _object(at, value);
+    _noNulls(at, json);
+    final validUntil = head.validUntil;
+    final reliedOn = _reliedOnFromJson(json, at);
+    T poolOf<T extends DriverPool>(T? pool) =>
+        pool ??
+        (throw FormatException(
+          '$at: addressed to ${head.pool}, which is not a pool of its kind',
+        ));
+    AllowedByRowOrPerson? rowOrPerson(String part) => switch (json.raw(part)) {
       null => null,
-      final list => [
-        for (final (i, raw) in list.indexed)
-          decodeRedirectRule(raw, '$field.grantedRedirects[$i]'),
-      ],
-    };
-    final reply = json.objectOrNull('grantedReply');
-    if (reply == null) {
-      final allowedBy = switch (by) {
+      final by => switch (_allowedByFromJson(by, '$at.$part')) {
         final AllowedByRowOrPerson by => by,
-        null => null,
-        AllowedByStartingModel() => throw FormatException(
-          '$field.by: only a model call is allowed by the starting model',
+        AllowedByStartingModel() || AllowedByMakeup() => throw FormatException(
+          '$at.$part: not a row or the person',
         ),
-      };
-      if (redirects == null) {
-        return Allow.withNoWebRequests(
-          addressedTo: addressedTo,
-          by: allowedBy,
+      },
+    };
+    // wire-ok: the case key a recorded decision's JSON carries, read once here.
+    switch (key) {
+      case 'read' || 'readBytes':
+        _exactly(at, json, const {'path', 'by', 'reliedOn'});
+        final path = _namingField(RelativePath.fromJson)(
+          json.raw('path'),
+          '$at.path',
+        );
+        final pool = poolOf(FilePool.named(head.pool));
+        return key == 'read'
+            ? AllowedRead._(
+                path,
+                by: rowOrPerson('by'),
+                pool: pool,
+                validUntil: validUntil,
+                reliedOn: reliedOn,
+              )
+            : AllowedReadBytes._(
+                path,
+                by: rowOrPerson('by'),
+                pool: pool,
+                validUntil: validUntil,
+                reliedOn: reliedOn,
+              );
+      case 'write':
+        _exactly(at, json, const {'file', 'by', 'reliedOn'});
+        return AllowedWrite._(
+          _namingField(FileText.fromJson)(json.raw('file'), '$at.file'),
+          by: rowOrPerson('by'),
+          pool: poolOf(FilePool.named(head.pool)),
+          validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      }
-      return Allow._web(
-        _grantedWebFromJson(reach, redirects, '$field.grantedRedirects'),
-        addressedTo: addressedTo,
-        by: allowedBy,
-        reliedOn: reliedOn,
-      );
+      case 'start':
+        _exactly(at, json, const {'program', 'args', 'by', 'reliedOn'});
+        return AllowedStart._(
+          ProgramName.parse(json.string('program')) ??
+              (throw FormatException('$at.program: not a program')),
+          _namingField(Args.fromJson)(json.raw('args'), '$at.args'),
+          by: switch (_allowedByFromJson(json.raw('by'), '$at.by')) {
+            final AllowedStartBy by => by,
+            AllowedByStartingModel() => throw FormatException(
+              '$at.by: not a row, the person or the makeup',
+            ),
+          },
+          pool: poolOf(ProgramPool.named(head.pool)),
+          validUntil: validUntil,
+          reliedOn: reliedOn,
+        );
+      case 'makeWebRequests':
+        _exactly(at, json, const {'requests', 'reliedOn'});
+        poolOf(WebPool.named(head.pool));
+        final asked = [
+          for (final (i, r) in json.list('requests').indexed)
+            _at('$at.requests[$i]', () {
+              final one = _object('$at.requests[$i]', r);
+              final path = '$at.requests[$i]';
+              _exactly(path, one, const {'request', 'redirects', 'by'});
+              return (
+                request: decodeProposedRequest(
+                  one.raw('request'),
+                  '$path.request',
+                ),
+                rule: decodeRedirectRule(
+                  one.raw('redirects'),
+                  '$path.redirects',
+                ),
+                by: _rowOrPersonRequired(one.raw('by'), '$path.by'),
+              );
+            }),
+        ];
+        return AllowedWebRequests._(
+          GrantedWebRequests._of(asked) ??
+              (throw FormatException(
+                '$at.requests: not changing requests each granted its rule',
+              )),
+          validUntil: validUntil,
+          reliedOn: reliedOn,
+        );
+      case 'fetch':
+        _exactly(at, json, const {'request', 'redirects', 'by', 'reliedOn'});
+        poolOf(WebPool.named(head.pool));
+        return AllowedFetch._(
+          GrantedFetch._of(
+                _webFetchFromJson(json.raw('request'), '$at.request'),
+                decodeRedirectRule(json.raw('redirects'), '$at.redirects'),
+                _rowOrPersonRequired(json.raw('by'), '$at.by'),
+              ) ??
+              (throw FormatException(
+                '$at.redirects: can not be granted to its fetch',
+              )),
+          validUntil: validUntil,
+          reliedOn: reliedOn,
+        );
+      case 'model':
+        _exactly(at, json, const {'request', 'granted', 'reliedOn'});
+        return AllowedModelCall._(
+          ModelRequestEntryId(request: _entryId(json, 'request', at)),
+          _callSettingsFromJson(json.raw('granted'), '$at.granted'),
+          pool: poolOf(ModelPool.named(head.pool)),
+          validUntil: validUntil,
+          reliedOn: reliedOn,
+        );
+      case 'reply':
+        _exactly(at, json, const {'granted', 'by', 'reliedOn'});
+        poolOf(WebPool.named(head.pool));
+        return AllowedReply._(
+          _grantedReplyFromJson(json.object('granted'), '$at.granted'),
+          by: switch (_allowedByFromJson(json.raw('by'), '$at.by')) {
+            final AllowedByRow row => row,
+            AllowedByStartingModel() ||
+            AllowedByMakeup() ||
+            AllowedByPerson() => throw FormatException(
+              '$at.by: a reply is allowed by a row',
+            ),
+          },
+          validUntil: validUntil,
+          reliedOn: reliedOn,
+        );
+      default:
+        throw FormatException('$field: not a case: $key');
     }
-    if (redirects != null) {
-      throw FormatException('$field: grants both redirect rules and a reply');
-    }
-    return Allow.toReplyTo(
-      _grantedReplyFromJson(reply, '$field.grantedReply'),
-      by: switch (by) {
-        final AllowedByRow row => row,
-        AllowedByStartingModel() ||
-        AllowedByPerson() ||
-        null => throw FormatException('$field.by: a reply is allowed by a row'),
-      },
-      addressedTo: addressedTo,
-      reliedOn: reliedOn,
-    );
-  }
-});
+  });
+}
 
-/// [json] read back as [_grantedReplyToJson] wrote it, through the `of`
-/// of its endpoint's case, so a reader builds exactly the requests the
-/// airlock decided on. Throws a [FormatException] naming the part when a
-/// key isn't its case's, or `of` refuses what was drawn.
+/// [json] read back as `_grantedReplyToJson` wrote it, through the `of` of
+/// its endpoint's case, so a reader builds exactly the requests the airlock
+/// decided on. A reply through a driver is refused: the web driver sends
+/// every allowed reply, and none is sent through a driver.
 GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
   final to = decodeReplyEndpoint(json.raw('to'), '$field.to');
   final asSignIn = decodeSignIn(json.raw('asSignIn'), '$field.asSignIn');
-  List<ReplyText> pieces() => [
-    for (final (i, text) in (json.stringsOrNull('pieces') ?? []).indexed)
-      ReplyText.parse(text) ??
-          (throw FormatException('$field.pieces[$i]: not reply text')),
-  ];
   return switch (to) {
         RepliesUnderWebAddress() => () {
           _exactly(field, json, const {'to', 'asSignIn', 'drawn'});
@@ -153,7 +218,7 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
             to,
             asSignIn: asSignIn,
             drawn: [
-              for (final (i, raw) in (json.listOrNull('drawn') ?? []).indexed)
+              for (final (i, raw) in json.list('drawn').indexed)
                 decodeProposedRequest(raw, '$field.drawn[$i]'),
             ],
           );
@@ -163,56 +228,37 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
           return GrantedReplyWithPinnedBody.of(
             to,
             asSignIn: asSignIn,
-            pieces: pieces(),
+            pieces: [
+              for (final (i, text) in json.strings('pieces').indexed)
+                ReplyText.parse(text) ??
+                    (throw FormatException(
+                      '$field.pieces[$i]: not reply text',
+                    )),
+            ],
           );
         }(),
-        RepliesThroughDriverToAddress() => () {
-          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
-          return GrantedReplyThroughDriver.of(
-            to,
-            asSignIn: asSignIn,
-            pieces: pieces(),
-          );
-        }(),
+        RepliesThroughDriverToAddress() => throw FormatException(
+          '$field.to: no driver sends a reply to this endpoint',
+        ),
       } ??
       (throw FormatException('$field: not a reply its endpoint can be sent'));
 }
 
-/// [rules], recorded one per request of [reach] in order, bound to those
-/// requests. Throws a [FormatException] naming [field] when [reach] makes
-/// no web request, the counts differ, or [GrantedRequest.under] refuses a
-/// rule for its request.
-GrantedWeb _grantedWebFromJson(
-  Reach reach,
-  List<RedirectRule> rules,
-  String field,
-) {
-  GrantedRequest bound(ProposedRequest request, int i) =>
-      GrantedRequest.under(request, rules[i]) ??
-      (throw FormatException('$field[$i]: cannot be granted to its request'));
-  void counts(int requests) {
-    if (rules.length != requests) {
-      throw FormatException('$field: not one rule for each request');
-    }
-  }
+/// [raw] as a row or the person, which it must be.
+AllowedByRowOrPerson _rowOrPersonRequired(Object? raw, String field) =>
+    switch (_allowedByFromJson(raw, field)) {
+      final AllowedByRowOrPerson by => by,
+      AllowedByStartingModel() || AllowedByMakeup() => throw FormatException(
+        '$field: not a row or the person',
+      ),
+    };
 
-  switch (reach) {
-    case MakesWebRequests(:final requests):
-      counts(requests.length);
-      return GrantedWebRequests._(reach, [
-        for (final (i, request) in requests.indexed) bound(request, i),
-      ]);
-    case FetchesFromWeb(:final fetch):
-      counts(1);
-      return GrantedFetch._(reach, bound(fetch.asRequest, 0));
-    case Reads() ||
-        Writes() ||
-        Starts() ||
-        CallsTheModel() ||
-        RepliesToOwnConversation():
-      throw FormatException('$field: granted to a reach with no web request');
-  }
-}
+/// [json]'s `reliedOn`, absent when empty.
+List<EntryId> _reliedOnFromJson(JsonObject json, String field) => [
+  for (final (i, hex) in (json.stringsOrNull('reliedOn') ?? []).indexed)
+    EntryId.parse(hex) ??
+        (throw FormatException('$field.reliedOn[$i]: not an entry id')),
+];
 
 /// The one case [raw] names, a bare word in [words] or an object with
 /// exactly one key, and that key's value; a [FormatException] naming
@@ -253,6 +299,13 @@ AllowedBy _allowedByFromJson(Object? raw, String field) =>
         _exactly('$field.startingModel', json, const {'rules'});
         return AllowedByStartingModel(
           rules: _entryId(json, 'rules', '$field.startingModel'),
+        );
+      }),
+      ('makeup', final body) => _at('$field.makeup', () {
+        final json = _object('$field.makeup', body);
+        _exactly('$field.makeup', json, const {'admission'});
+        return AllowedByMakeup(
+          admission: _entryId(json, 'admission', '$field.makeup'),
         );
       }),
       (final other, _) => throw FormatException('$field: not a case: $other'),
@@ -297,11 +350,20 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       previous: _entryId(json, 'previous', at),
     );
   }),
+  ('waitsOn', final body) => _at('$field.waitsOn', () {
+    final at = '$field.waitsOn';
+    final json = _object(at, body);
+    _exactly(at, json, const {'target', 'allow'});
+    return WaitsOn(
+      _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
+      allow: _entryId(json, 'allow', at),
+    );
+  }),
+  ('grantDoesNotFit', final String why) => GrantDoesNotFit(why),
   ('refusedByRules', final String why) => RefusedByRules(why),
   ('refusedByPerson', final String why) => RefusedByPerson(why),
-  ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
-    '$field: its words are not a string',
-  ),
+  ('refusedByRules' || 'refusedByPerson' || 'grantDoesNotFit', _) =>
+    throw FormatException('$field: its words are not a string'),
   (final other, _) => throw FormatException('$field: not a case: $other'),
 };
 
@@ -340,7 +402,9 @@ void _exactly(String field, JsonObject json, Set<String> keys) {
 /// [raw] read back as `_whatAnActionChangesToJson` wrote it.
 WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
     // wire-ok: reads the case name a recorded decision's JSON carries
-    switch (_soleCase(raw, field, const {})) {
+    switch (_soleCase(raw, field, const {'anyOrigin', 'anything'})) {
+      ('anyOrigin', _) => const ChangesAtAnyOrigin(),
+      ('anything', _) => const ChangesAnything(),
       ('origin', final value) => ChangesAtOrigin(
         decodeOrigin(value, '$field.origin'),
       ),

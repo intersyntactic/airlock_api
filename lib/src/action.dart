@@ -34,6 +34,8 @@ part 'decision_entry.dart';
 part 'reply_requests.dart';
 part 'call_settings.dart';
 part 'dispatch.dart';
+part 'allow.dart';
+part 'deciding.dart';
 
 /// What a tool's code returns for a call: an action whose outcome it needs
 /// before it can answer, its answer, or that it could not answer. [A] is the
@@ -191,18 +193,6 @@ sealed class Program<I, O> {
   /// what the airlock decides and the logbook keeps.
   Reach reachOf(I input);
 
-  /// [input], as [allowed] grants it, carried out by [by]'s method for this
-  /// program; null when [by] cannot run it. A web program sends the
-  /// requests [allowed] itself holds, each bound to its redirect rule
-  /// ([Allow.grantedWeb]), never [input]'s. A model call is handed
-  /// [Allow.grantedCall] and a reply [Allow.grantedReply]. Each sends
-  /// nothing when [allowed] holds no grant of its kind.
-  Future<Outcome<O>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    I input,
-    Allow allowed,
-  );
-
   /// The body of an [ActionProposedByAgentLoop.kind] logbook entry
   /// proposing this program on [input] at [place].
   String proposal(I input, {required PlaceInTrajectory at}) => jsonEncode({
@@ -281,13 +271,6 @@ final class ReadFile extends Program<RelativePath, ReadResult> {
   Reach reachOf(RelativePath path) => Reads(path);
 
   @override
-  Future<Outcome<ReadResult>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    RelativePath path,
-    Allow allowed,
-  ) => by.readFile(path);
-
-  @override
   _Wire<RelativePath, ReadResult> get _wire => _Wire(
     {'program': 'read'},
     inputToJson: (path) => path.toJson(),
@@ -310,13 +293,6 @@ final class ReadFileBytes extends Program<RelativePath, BytesReadResult> {
   Reach reachOf(RelativePath path) => Reads(path, as: ReadsAs.bytes);
 
   @override
-  Future<Outcome<BytesReadResult>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    RelativePath path,
-    Allow allowed,
-  ) => by.readFileBytes(path);
-
-  @override
   _Wire<RelativePath, BytesReadResult> get _wire => _Wire(
     {'program': 'read-bytes'},
     inputToJson: (path) => path.toJson(),
@@ -335,13 +311,6 @@ final class WriteFile extends Program<FileText, Wrote> {
 
   @override
   Reach reachOf(FileText file) => Writes(file);
-
-  @override
-  Future<Outcome<Wrote>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    FileText file,
-    Allow allowed,
-  ) => by.writeFile(file);
 
   @override
   _Wire<FileText, Wrote> get _wire => _Wire(
@@ -371,13 +340,6 @@ final class Executable extends Program<Args, ExecResult> {
 
   @override
   Reach reachOf(Args args) => Starts(program, args);
-
-  @override
-  Future<Outcome<ExecResult>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    Args args,
-    Allow allowed,
-  ) => by.runExecutable(program, args);
 
   @override
   _Wire<Args, ExecResult> get _wire => _Wire(
@@ -413,10 +375,6 @@ final class ChangingRequests {
   final List<ProposedRequest> requests;
 }
 
-/// What a web program's carrying out comes to when its [Allow] holds no
-/// grant of that program's kind: nothing is sent.
-const _notGranted = NothingRan('the allow grants no web request of this kind');
-
 /// Makes [ProposedRequest]s to the web, exactly these, in order, each to
 /// its origin as its sign-in: what the tool that proposed them built.
 ///
@@ -436,16 +394,6 @@ final class MakeWebRequests
 
   @override
   Reach reachOf(ChangingRequests requests) => MakesWebRequests(requests);
-
-  @override
-  Future<Outcome<List<WebResponse>>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    ChangingRequests requests,
-    Allow allowed,
-  ) => switch (allowed.grantedWeb) {
-    GrantedWebRequests(:final requests) => by.makeWebRequests(requests),
-    GrantedFetch() || null => Future.value(_notGranted),
-  };
 
   @override
   _Wire<ChangingRequests, List<WebResponse>> get _wire => const _Wire(
@@ -477,16 +425,6 @@ final class FetchFromWeb extends Program<WebFetch, WebResponse> {
   Reach reachOf(WebFetch fetch) => FetchesFromWeb(fetch);
 
   @override
-  Future<Outcome<WebResponse>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    WebFetch fetch,
-    Allow allowed,
-  ) => switch (allowed.grantedWeb) {
-    GrantedFetch(:final request) => by.fetchFromWeb(request),
-    GrantedWebRequests() || null => Future.value(_notGranted),
-  };
-
-  @override
   _Wire<WebFetch, WebResponse> get _wire => const _Wire(
     {'program': 'fetch'},
     inputToJson: _webFetchToJson,
@@ -500,7 +438,7 @@ final class FetchFromWeb extends Program<WebFetch, WebResponse> {
 /// [ReplyContent] there and nowhere else, as the sign-in the airlock chose.
 ///
 /// The model gives the content alone. Where it goes and as whom are
-/// [Allow.grantedReply]: the endpoint the docking station recorded when it
+/// [AllowedReply.granted]: the endpoint the docking station recorded when it
 /// admitted the event that started the trajectory, and the sign-in the
 /// rules let a reply to it go as. The outcome is each [PostedMessage],
 /// answering the granted endpoint, so the conversation the logbook records
@@ -514,18 +452,6 @@ final class ReplyToOwnConversation
 
   @override
   Reach reachOf(ReplyContent content) => RepliesToOwnConversation(content);
-
-  @override
-  Future<Outcome<List<PostedMessage>>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    ReplyContent content,
-    Allow allowed,
-  ) => switch (allowed.grantedReply) {
-    final granted? => by.replyToOwnConversation(granted),
-    null => Future.value(
-      const NothingRan('the allow grants no reply endpoint'),
-    ),
-  };
 
   @override
   _Wire<ReplyContent, List<PostedMessage>> get _wire => const _Wire(
@@ -565,8 +491,8 @@ final class WebFetch {
 /// The one action the loop proposes for itself rather than drawing from an
 /// intent in the model's reply: the loop holds no sign-in and has no
 /// network, so this is its only way to reach the model. It names no
-/// sign-in, model or effort: the airlock allows it as
-/// [Allow.toCallTheModel], with the settings the person's newest allowed
+/// sign-in, model or effort: the airlock allows it as an
+/// [AllowedModelCall], with the settings the person's newest allowed
 /// choice names, or the rules' starting model when there is none.
 ///
 /// Once allowed, the airlock reads the [ModelRequestFromPieces] and each of
@@ -583,16 +509,6 @@ final class AskTheModel extends Program<ModelRequestEntryId, ModelReply> {
 
   @override
   Reach reachOf(ModelRequestEntryId call) => CallsTheModel(call);
-
-  @override
-  Future<Outcome<ModelReply>>? carriedOutBy(
-    CarriesOutEachProgram by,
-    ModelRequestEntryId call,
-    Allow allowed,
-  ) => switch (allowed.grantedCall) {
-    final granted? => by.askTheModel(call, granted),
-    null => Future.value(const NothingRan('the allow grants no call settings')),
-  };
 
   @override
   _Wire<ModelRequestEntryId, ModelReply> get _wire => const _Wire(
@@ -725,206 +641,41 @@ final class CallsTheModel extends Reach {
   final ModelRequestEntryId call;
 }
 
-/// What the airlock decided about one action.
-sealed class Decision {
-  const Decision({this.reliedOn = const []});
-
-  /// The logbook entries the airlock read to decide, beyond the rules: what
-  /// held for the trajectory at that moment, such as the lease of the bot it
-  /// may post as. Empty when the rules alone decided.
-  final List<EntryId> reliedOn;
-}
-
-/// What an allowed web action is granted: each exact request it sends,
-/// bound to the one redirect rule it may follow. Made only with the reach
-/// it grants, by [Allow.toMakeWebRequests] or [Allow.toFetch], so it can't
-/// be paired with any other requests.
-sealed class GrantedWeb {
-  const GrantedWeb();
-
-  /// The reach this was made from, whose requests it lets out.
-  Reach get reach;
-
-  /// Each request this lets out, in order.
-  List<GrantedRequest> get requests;
-}
-
-/// A [MakesWebRequests]' requests, each bound to its own redirect rule.
-final class GrantedWebRequests extends GrantedWeb {
-  GrantedWebRequests._(this.reach, List<GrantedRequest> requests)
-    : requests = List.unmodifiable(requests);
-
-  @override
-  final MakesWebRequests reach;
-
-  @override
-  final List<GrantedRequest> requests;
-}
-
-/// A [FetchesFromWeb]' GET, bound to its redirect rule.
-final class GrantedFetch extends GrantedWeb {
-  const GrantedFetch._(this.reach, this.request);
-
-  @override
-  final FetchesFromWeb reach;
-
-  final GrantedRequest request;
-
-  @override
-  List<GrantedRequest> get requests => [request];
-}
-
-/// [reach]'s requests, each bound to the rule [ruleFor] gives it; null when
-/// [GrantedRequest.under] refuses one.
-GrantedWebRequests? _grantedWebRequests(
-  MakesWebRequests reach,
-  RedirectRule Function(ProposedRequest request) ruleFor,
-) {
-  final granted = <GrantedRequest>[];
-  for (final request in reach.requests) {
-    final bound = GrantedRequest.under(request, ruleFor(request));
-    if (bound == null) return null;
-    granted.add(bound);
-  }
-  return GrantedWebRequests._(reach, granted);
-}
-
-/// [reach]'s GET bound to [rule]; null when [GrantedRequest.under] refuses.
-GrantedFetch? _grantedFetch(FetchesFromWeb reach, RedirectRule rule) =>
-    switch (GrantedRequest.under(reach.fetch.asRequest, rule)) {
-      final bound? => GrantedFetch._(reach, bound),
-      null => null,
-    };
-
-/// A driver may carry the action out.
-///
-/// Every allow is [addressedTo] one pool of drivers, until an instant: the
-/// logbook lets only that pool take it, and only before then. There is no
-/// allow without an address, since an action no driver may take is denied.
-///
-/// An allowed web action holds [grantedWeb]: its own exact requests, each
-/// bound to its redirect rule, which are what is sent. Every other allowed
-/// action holds none.
-final class Allow extends Decision {
-  const Allow._web(
-    GrantedWeb this.grantedWeb, {
-    required this.addressedTo,
-    required AllowedByRowOrPerson? this.by,
-    super.reliedOn,
-  }) : grantedReply = null,
-       grantedCall = null;
-
-  /// An allowed [MakesWebRequests], each of [reach]'s requests granted the
-  /// redirect rule [ruleFor] gives it; null when a rule can't be granted
-  /// to its request ([GrantedRequest.under] refuses it).
-  static Allow? toMakeWebRequests(
-    MakesWebRequests reach, {
-    required AllowHead addressedTo,
-    required AllowedByRowOrPerson? by,
-    List<EntryId> reliedOn = const [],
-    required RedirectRule Function(ProposedRequest request) ruleFor,
-  }) => switch (_grantedWebRequests(reach, ruleFor)) {
-    final granted? => Allow._web(
-      granted,
-      addressedTo: addressedTo,
-      by: by,
-      reliedOn: reliedOn,
-    ),
-    null => null,
-  };
-
-  /// An allowed [FetchesFromWeb], its GET granted [rule]; null when [rule]
-  /// can't be granted to it.
-  static Allow? toFetch(
-    FetchesFromWeb reach, {
-    required AllowHead addressedTo,
-    required AllowedByRowOrPerson? by,
-    List<EntryId> reliedOn = const [],
-    required RedirectRule rule,
-  }) => switch (_grantedFetch(reach, rule)) {
-    final granted? => Allow._web(
-      granted,
-      addressedTo: addressedTo,
-      by: by,
-      reliedOn: reliedOn,
-    ),
-    null => null,
-  };
-
-  /// An allowed action granted no web request. A web action allowed this
-  /// way sends nothing.
-  const Allow.withNoWebRequests({
-    required this.addressedTo,
-    required AllowedByRowOrPerson? this.by,
-    super.reliedOn,
-  }) : grantedWeb = null,
-       grantedReply = null,
-       grantedCall = null;
-
-  /// An allowed [RepliesToOwnConversation], granted the trajectory's own
-  /// endpoint [to] to post to, as [asSignIn].
-  Allow.toReplyTo(
-    GrantedReply this.grantedReply, {
-    required this.addressedTo,
-    required AllowedByRow this.by,
-    super.reliedOn,
-  }) : grantedWeb = null,
-       grantedCall = null;
-
-  /// An allowed [CallsTheModel], going out as [call] grants. Whom it was
-  /// allowed by is read from [call], so the two can't disagree.
-  Allow.toCallTheModel(
-    CallSettingsGranted call, {
-    required this.addressedTo,
-    super.reliedOn,
-  }) : grantedWeb = null,
-       grantedReply = null,
-       grantedCall = call,
-       by = call.allowedBy;
-
-  /// The pool of drivers that may take this allow, and the last instant,
-  /// by the logbook's clock, a take is accepted: the head the logbook reads
-  /// from the decision entry.
-  final AllowHead addressedTo;
-
-  /// What an allowed [RepliesToOwnConversation] sends, where and as whom:
-  /// drawn when it was decided, to the endpoint the docking station
-  /// recorded for the trajectory, never one the proposal names. Null for
-  /// every other reach, and a reply allowed without one is refused before
-  /// anything is sent.
-  final GrantedReply? grantedReply;
-
-  /// The sign-in, model and effort an allowed [CallsTheModel] goes out as,
-  /// and why: the proposal names none of them. Null for every other reach,
-  /// and a model call allowed without one is refused before the driver is
-  /// reached.
-  final CallSettingsGranted? grantedCall;
-
-  /// What let it through, so the logbook can say which row of which rules
-  /// version allowed it, or that the person said yes; null when no rule
-  /// governs this reach, such as a read or write bounded only by the file
-  /// driver's root.
-  final AllowedBy? by;
-
-  /// The exact requests an allowed web action sends, each bound to its
-  /// redirect rule. Null for every other action, and for a web action
-  /// allowed without one, which sends nothing.
-  final GrantedWeb? grantedWeb;
-}
-
 /// What let an action through.
 sealed class AllowedBy {
   const AllowedBy();
 }
 
+/// What can let a program start: a row, the person, or the trajectory's
+/// makeup ([AllowedByMakeup]).
+sealed class AllowedStartBy extends AllowedBy {
+  const AllowedStartBy();
+}
+
 /// A row of the rules, or the person: what can let through any action but
-/// a model call, which only [Allow.toCallTheModel] allows.
+/// a model call, whose settings say what let it through.
 sealed class AllowedByRowOrPerson extends AllowedBy {
   const AllowedByRowOrPerson();
 }
 
+/// The makeup recorded in the logbook entry [admission], the one that
+/// admitted the trajectory, which names the programs it may start.
+final class AllowedByMakeup extends AllowedStartBy {
+  const AllowedByMakeup({required this.admission});
+
+  final EntryId admission;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AllowedByMakeup && other.admission == admission;
+
+  @override
+  int get hashCode => admission.hashCode;
+}
+
 /// The row named [rule] of the rules version written as [rules].
-final class AllowedByRow extends AllowedByRowOrPerson {
+final class AllowedByRow extends AllowedByRowOrPerson
+    implements AllowedStartBy {
   const AllowedByRow(this.rule, {required this.rules});
 
   final RuleName rule;
@@ -940,7 +691,7 @@ final class AllowedByRow extends AllowedByRowOrPerson {
 
 /// The starting model of the rules version written as [rules]: granted by
 /// whoever wrote the rules, not by a row. Only a model call is allowed by
-/// it, and only through [Allow.toCallTheModel].
+/// it, through its [CallSettingsGranted].
 final class AllowedByStartingModel extends AllowedBy {
   const AllowedByStartingModel({required this.rules});
 
@@ -955,7 +706,8 @@ final class AllowedByStartingModel extends AllowedBy {
 }
 
 /// The person said yes.
-final class AllowedByPerson extends AllowedByRowOrPerson {
+final class AllowedByPerson extends AllowedByRowOrPerson
+    implements AllowedStartBy {
   const AllowedByPerson();
 
   @override
@@ -963,20 +715,6 @@ final class AllowedByPerson extends AllowedByRowOrPerson {
 
   @override
   int get hashCode => (AllowedByPerson).hashCode;
-}
-
-/// No driver carries the action out, because of [reason]; its continuation
-/// is handed [NothingRan] with [why].
-final class Deny extends Decision {
-  const Deny(this.reason, {super.reliedOn});
-
-  final DenialReason reason;
-
-  /// Why, in words, for the model.
-  String get why => reason.why;
-
-  /// Whom it was denied by.
-  DecidedBy get by => reason.by;
 }
 
 /// Why an action was denied.
@@ -1064,23 +802,101 @@ final class MayHaveRunBefore extends DenialReason {
       'allow this one';
 }
 
+/// An allow on the trajectory, written as [allow], would change [target]
+/// too and has no outcome yet. Ended by that allow's outcome, not by a
+/// person: the loop can propose this again once it has one.
+final class WaitsOn extends DenialReason {
+  const WaitsOn(this.target, {required this.allow});
+
+  final WhatAnActionChanges target;
+
+  /// The allow still in flight.
+  final EntryId allow;
+
+  @override
+  String get why =>
+      'an earlier action on $target has not finished; propose this again '
+      'once it has';
+}
+
+/// The rules allowed it, but what they granted can't be bound to it, so
+/// nothing is sent: a redirect rule its request can't follow, or call
+/// settings whose sign-in no model driver serves. [why] says which.
+final class GrantDoesNotFit extends DenialReason {
+  const GrantDoesNotFit(this.why);
+
+  @override
+  final String why;
+}
+
 /// What an action changes outside the station: what a trajectory may not
 /// change again without a person once an action on it stopped partway.
 sealed class WhatAnActionChanges {
   const WhatAnActionChanges();
 
-  /// What [reach] changes. A read and a model call change nothing. A reply
-  /// is left out: whether a partly posted reply stops further replies is
-  /// not decided.
+  /// What [reach] changes, as far as the reach alone says. A read and a
+  /// model call change nothing. A start changes its program and, since a
+  /// program can change any file, [ChangesAnything]. A reply changes
+  /// nothing to block on: a reply is never sealed, so one that posted
+  /// partway never stops the next.
   static Set<WhatAnActionChanges> of(Reach reach) => switch (reach) {
     Reads() || CallsTheModel() || RepliesToOwnConversation() => const {},
     Writes(:final file) => {ChangesFileAt(file.path)},
-    Starts(:final program) => {ChangesThroughProgram(program)},
+    Starts(:final program) => {
+      ChangesThroughProgram(program),
+      const ChangesAnything(),
+    },
     MakesWebRequests(:final requests) => {
       for (final request in requests) ChangesAtOrigin(request.origin),
     },
     FetchesFromWeb(:final fetch) => {ChangesAtOrigin(fetch.origin)},
   };
+
+  /// Whether this, a target an earlier action may have changed, blocks a
+  /// proposed action that would change [proposed]: when they're equal, or
+  /// when one is [ChangesAtAnyOrigin] and the other changes at an origin.
+  ///
+  /// [ChangesAnything] goes one way. As this, the blocked target, it blocks
+  /// every change, since a program that stopped partway may have changed
+  /// anything. As [proposed], it blocks nothing by itself: a start is
+  /// blocked only through its own program target. The block exists to stop
+  /// a repeat of something that may already have happened, and starting a
+  /// program doesn't repeat a web request or a write.
+  bool blocks(WhatAnActionChanges proposed) => switch ((this, proposed)) {
+    (ChangesAnything(), _) => true,
+    (_, ChangesAnything()) => false,
+    (ChangesAtAnyOrigin(), ChangesAtAnyOrigin() || ChangesAtOrigin()) ||
+    (ChangesAtOrigin(), ChangesAtAnyOrigin()) => true,
+    _ => this == proposed,
+  };
+}
+
+/// Anything sent to any origin, as a redirect to any public site may reach.
+final class ChangesAtAnyOrigin extends WhatAnActionChanges {
+  const ChangesAtAnyOrigin();
+
+  @override
+  bool operator ==(Object other) => other is ChangesAtAnyOrigin;
+
+  @override
+  int get hashCode => (ChangesAtAnyOrigin).hashCode;
+
+  @override
+  String toString() => 'any origin';
+}
+
+/// Anything at all, as a started program may change.
+final class ChangesAnything extends WhatAnActionChanges {
+  const ChangesAnything();
+
+  @override
+  bool operator ==(Object other) => other is ChangesAnything;
+
+  @override
+  int get hashCode => (ChangesAnything).hashCode;
+
+  @override
+  String toString() => 'anything';
 }
 
 /// Anything sent to [origin]: a GET is not assumed safe to repeat.
@@ -1117,8 +933,9 @@ final class ChangesThroughProgram extends WhatAnActionChanges {
   String toString() => program.value;
 }
 
-/// The file at [path], compared by its text: a link to it under another
-/// path is another target.
+/// The file at [path], compared by its normal form, which [RelativePath]
+/// keeps, so two spellings of one path are one target. A link to it under
+/// another path is another target.
 final class ChangesFileAt extends WhatAnActionChanges {
   const ChangesFileAt(this.path);
 
@@ -1144,103 +961,4 @@ final class RefusedByPerson extends DenialReason {
 
   @override
   DecidedBy get by => DecidedBy.person;
-}
-
-/// What the airlock decided about an action that would do [reach], on the
-/// trajectory named [trajectoryId], at [place] in a step, before any driver
-/// is reached. With no result written after it, the logbook shows the
-/// action was cut short.
-///
-/// [place] is of type [P], which the agent loop supplies, since it knows
-/// where in its trajectory it is, and the airlock writes; nothing here computes
-/// one.
-final class AirlockDecisionOnAction<P> {
-  /// The decision on [reach]. An allowed web action's reach is the one its
-  /// [Allow.grantedWeb] was made from, and [reach] is not read, so the
-  /// logbook records exactly the requests that are sent.
-  AirlockDecisionOnAction(
-    this.trajectoryId,
-    this.place,
-    Reach reach,
-    this.decision, {
-    required this.proposed,
-  }) : reach = switch (decision) {
-         Allow(grantedWeb: final granted?) => granted.reach,
-         Allow() || Deny() => reach,
-       };
-
-  /// The kind of the logbook entry the airlock keeps it as.
-  static const kind = 'airlock-decision-on-action';
-
-  /// This decision as the body of its logbook entry, its place written by
-  /// [placeToJson]:
-  ///
-  /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
-  ///   then, for an [Allow], its [Allow.addressedTo] pool and valid-until
-  ///   lines, written only by is_logbook_format;
-  /// - one line of JSON, which a person reads too: the trajectory, the
-  ///   place, the reach as the program and input that make it, and what
-  ///   the allow grants. It begins `{`, so it never begins as a pool line.
-  ///   A driver sends only the grant ([Allow.grantedWeb],
-  ///   [Allow.grantedReply], [Allow.grantedCall]), never the reach: for a
-  ///   reply the reach still holds the proposal's content, which the grant
-  ///   was drawn from.
-  Uint8List toEntryBody(Object? Function(P place) placeToJson) => DecisionBody(
-    ObjectId.parse(proposed.hex)!,
-    switch (decision) {
-      Allow(:final addressedTo) => addressedTo,
-      Deny() => DenyHead.deny,
-    },
-    _jsonLine(
-      JsonObject.of({
-        'trajectory': trajectoryId.hex,
-        'place': placeToJson(place),
-        'reach': _reachToJson(reach),
-        'decision': _decisionToJson(decision),
-      }),
-    ),
-  ).encode();
-
-  /// [body] read back as [toEntryBody] wrote it, its place read by
-  /// [placeFromJson], null for one that is not a place. The head is read
-  /// only by is_logbook_format's [DecisionBody.parse]; after it comes
-  /// exactly one line of JSON. Each part is checked as its type's `parse`
-  /// checks it; throws a [FormatException] naming the part.
-  static AirlockDecisionOnAction<P> fromEntryBody<P>(
-    Uint8List body,
-    P? Function(Object? json) placeFromJson, [
-    String field = 'decided',
-  ]) {
-    final parsed =
-        DecisionBody.parse(body) ??
-        (throw FormatException('$field: not a decision entry body'));
-    final json = _oneJsonLine(parsed.rest, field);
-    return _at(field, () {
-      _exactly(field, json, const {'trajectory', 'place', 'reach', 'decision'});
-      final reach = _reachFromJson(json.object('reach'), '$field.reach');
-      return AirlockDecisionOnAction(
-        TrajectoryId.parse(json.string('trajectory')) ??
-            (throw FormatException('$field.trajectory: not a trajectory')),
-        placeFromJson(json.raw('place')) ??
-            (throw FormatException('$field.place: not a place')),
-        reach,
-        _decisionFromJson(
-          json.object('decision'),
-          reach,
-          parsed.head,
-          '$field.decision',
-        ),
-        proposed: EntryId.parse(parsed.proposal.hex)!,
-      );
-    });
-  }
-
-  final TrajectoryId trajectoryId;
-  final P place;
-  final Reach reach;
-  final Decision decision;
-
-  /// The [ActionProposedByAgentLoop] logbook entry that asked for the
-  /// action.
-  final EntryId proposed;
 }

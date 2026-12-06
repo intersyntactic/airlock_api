@@ -7,153 +7,40 @@ import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
-import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
 
-/// Each method answers with its own name, so a test sees which one a
-/// program reached.
-final class _NamesEachMethod implements CarriesOutEachProgram {
-  @override
-  Future<Outcome<ReadResult>> readFile(RelativePath path) async =>
-      const NothingRan('readFile');
-
-  @override
-  Future<Outcome<BytesReadResult>> readFileBytes(RelativePath path) async =>
-      const NothingRan('readFileBytes');
-
-  @override
-  Future<Outcome<Wrote>> writeFile(FileText file) async =>
-      const NothingRan('writeFile');
-
-  @override
-  Future<Outcome<ExecResult>> runExecutable(
-    ProgramName program,
-    Args args,
-  ) async => NothingRan('runExecutable ${program.value}');
-
-  @override
-  Future<Outcome<List<WebResponse>>> makeWebRequests(
-    List<GrantedRequest> requests,
-  ) async => const NothingRan('makeWebRequests');
-
-  @override
-  Future<Outcome<WebResponse>> fetchFromWeb(GrantedRequest fetch) async =>
-      const NothingRan('fetchFromWeb');
-
-  @override
-  Future<Outcome<ModelReply>> askTheModel(
-    ModelRequestEntryId call,
-    CallSettingsGranted granted,
-  ) async => const NothingRan('askTheModel');
-
-  @override
-  Future<Outcome<List<PostedMessage>>> replyToOwnConversation(
-    GrantedReply granted,
-  ) async => const NothingRan('replyToOwnConversation');
-}
-
-/// An allow for [reach], following no redirect when it reaches the web, and
-/// granted its call settings or reply endpoint when it needs one.
-Allow _allowing(Reach reach) => switch (reach) {
-  CallsTheModel() => Allow.toCallTheModel(
-    CallGoesAsStartingModel(sonnet, rules: rules),
-    addressedTo: addressed,
-  ),
-  RepliesToOwnConversation() => Allow.toReplyTo(
-    replyToWhatsApp,
-    addressedTo: addressed,
-    by: byRow,
-  ),
-  MakesWebRequests() => Allow.toMakeWebRequests(
-    reach,
-    addressedTo: addressed,
-    by: null,
-    ruleFor: (_) => const FollowsNoRedirect(),
-  )!,
-  FetchesFromWeb() => Allow.toFetch(
-    reach,
-    addressedTo: addressed,
-    by: null,
-    rule: const FollowsNoRedirect(),
-  )!,
-  Reads() ||
-  Writes() ||
-  Starts() => Allow.withNoWebRequests(addressedTo: addressed, by: null),
-};
-
-/// One input for every program, and the method that carries it out.
+/// One input for every program.
 final _each =
     <
-      ({
-        String method,
-        Future<Outcome<Object?>>? Function(CarriesOutEachProgram by) carry,
-        String Function(PlaceInTrajectory at) proposal,
-        Reach Function() reach,
-      })
+      ({String Function(PlaceInTrajectory at) proposal, Reach Function() reach})
     >[
-      _one(Program.read, RelativePath('a.dart'), 'readFile'),
-      _one(Program.readBytes, RelativePath('a.docx'), 'readFileBytes'),
-      _one(Program.write, FileText(RelativePath('a'), 'x'), 'writeFile'),
-      _one(
-        Executable.parse('git')!,
-        const Args(['status']),
-        'runExecutable git',
-      ),
-      _one(
-        Program.makeWebRequests,
-        ChangingRequests.of([teamsPost('hi')])!,
-        'makeWebRequests',
-      ),
-      _one(
-        Program.fetch,
-        WebFetch(teams, keep: BodyToKeep.text, signIn: hart),
-        'fetchFromWeb',
-      ),
+      _one(Program.read, RelativePath('a.dart')),
+      _one(Program.readBytes, RelativePath('a.docx')),
+      _one(Program.write, FileText(RelativePath('a'), 'x')),
+      _one(Executable.parse('git')!, const Args(['status'])),
+      _one(Program.makeWebRequests, ChangingRequests.of([teamsPost('hi')])!),
+      _one(Program.fetch, WebFetch(teams, keep: BodyToKeep.text, signIn: hart)),
       _one(
         Program.askTheModel,
         ModelRequestEntryId(request: fixtureEntryId('the request')),
-        'askTheModel',
       ),
       _one(
         Program.replyToOwnConversation,
         ReplyContent(text: ReplyText.parse('done')!),
-        'replyToOwnConversation',
       ),
     ];
 
 /// [program] on [input], kept typed together: the pair a tool would build.
-({
-  String method,
-  Future<Outcome<Object?>>? Function(CarriesOutEachProgram by) carry,
-  String Function(PlaceInTrajectory at) proposal,
-  Reach Function() reach,
-})
-_one<I, O>(Program<I, O> program, I input, String method) => (
-  method: method,
-  carry: (by) =>
-      program.carriedOutBy(by, input, _allowing(program.reachOf(input))),
+({String Function(PlaceInTrajectory at) proposal, Reach Function() reach})
+_one<I, O>(Program<I, O> program, I input) => (
   proposal: (at) => program.proposal(input, at: at),
   reach: () => program.reachOf(input),
 );
 
 void main() {
-  test('each program is carried out by its own method', () async {
-    final by = _NamesEachMethod();
-    expect(
-      [
-        for (final p in _each)
-          switch (await p.carry(by)) {
-            NothingRan(:final why) => why,
-            final other => '$other',
-          },
-      ],
-      [for (final p in _each) p.method],
-    );
-  });
-
   test(
     'a proposal reads back as the same program on the same input, typed',
     () {

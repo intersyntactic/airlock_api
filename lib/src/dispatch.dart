@@ -145,8 +145,101 @@ const _programPool = 'program-driver-';
 /// The driver pool that serves [suit]'s files, as [programPoolOf] serves
 /// its programs.
 DriverPoolName filePoolOf(Suit suit) => DriverPoolName.parse(
-  'file-driver-${suit.name}',
+  '$_filePool${suit.name}',
 )!; // a suit's name is a pool name's letters
+
+/// The suit whose file pool [pool] is, by [filePoolOf] read back; null when
+/// [pool] is no suit's file pool.
+Suit? suitOfFilePool(DriverPoolName pool) => pool.name.startsWith(_filePool)
+    ? Suit.parse(pool.name.substring(_filePool.length))
+    : null;
+
+const _filePool = 'file-driver-';
+
+/// A pool of drivers an allow is addressed to, by what it serves, so an
+/// allow's case fixes which kind of pool takes it. A pool's name is the OS
+/// user of the driver unit that serves it.
+sealed class DriverPool {
+  const DriverPool();
+
+  /// This pool's name, as an allow's pool line writes it.
+  DriverPoolName get name;
+
+  @override
+  bool operator ==(Object other) => other is DriverPool && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+
+  @override
+  String toString() => name.name;
+}
+
+/// The pool that serves [suit]'s files: reads and writes.
+final class FilePool extends DriverPool {
+  const FilePool(this.suit);
+
+  /// [name] as a file pool; null unless it is one ([filePoolOf]).
+  static FilePool? named(DriverPoolName name) => switch (suitOfFilePool(name)) {
+    final suit? => FilePool(suit),
+    null => null,
+  };
+
+  final Suit suit;
+
+  @override
+  DriverPoolName get name => filePoolOf(suit);
+}
+
+/// The pool that serves [suit]'s programs: starts.
+final class ProgramPool extends DriverPool {
+  const ProgramPool(this.suit);
+
+  /// [name] as a program pool; null unless it is one ([programPoolOf]).
+  static ProgramPool? named(DriverPoolName name) =>
+      switch (suitOfProgramPool(name)) {
+        final suit? => ProgramPool(suit),
+        null => null,
+      };
+
+  final Suit suit;
+
+  @override
+  DriverPoolName get name => programPoolOf(suit);
+}
+
+/// The one pool that serves web requests and fetches, for every suit: one
+/// driver sends both, since a fetch is a GET that keeps its body.
+final class WebPool extends DriverPool {
+  const WebPool._();
+
+  static const web = WebPool._();
+
+  /// [name] as the web pool; null unless it is its name.
+  static WebPool? named(DriverPoolName name) => name == web.name ? web : null;
+
+  @override
+  DriverPoolName get name => DriverPoolName.parse('web-driver')!; // a name's letters
+}
+
+/// The pool of the model driver a model call's sign-in maps to, shared
+/// across suits. Which sign-in maps to which driver is deployment data,
+/// handed to [ProposalToDecide.decided], so its name is not fixed here.
+final class ModelPool extends DriverPool {
+  const ModelPool._(this.name);
+
+  /// [name] as a model driver's pool; null when it names a file, program or
+  /// web pool, which no model call is addressed to.
+  static ModelPool? named(DriverPoolName name) =>
+      FilePool.named(name) == null &&
+          ProgramPool.named(name) == null &&
+          WebPool.named(name) == null
+      ? ModelPool._(name)
+      : null;
+
+  @override
+  final DriverPoolName name;
+}
 
 /// A run of a driver started serving: written by the driver once its own
 /// start checks pass, then it subscribes. Its pool is serving from this

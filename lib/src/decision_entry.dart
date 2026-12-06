@@ -1,10 +1,140 @@
 part of 'action.dart';
 
-// An AirlockDecisionOnAction as the logbook holds it, for every reach, so
-// the airlock can read back from history which places it decided and which
-// decisions have no result after them. Its reach is written as the program
-// and input that make it, exactly as a proposal writes them, and read back
-// through the same codecs.
+/// What the airlock decided about the proposal written as [proposed], on
+/// the trajectory named [trajectoryId], at [place] in a step, before any
+/// driver is reached. A driver carries out exactly what it says: it is the
+/// dispatch source. With no outcome written after it, the logbook shows
+/// the action was cut short.
+///
+/// Made only by [ProposalToDecide.decided], or read back by
+/// [fromEntryBody].
+final class AirlockDecisionOnAction {
+  const AirlockDecisionOnAction._(
+    this.trajectoryId,
+    this.place,
+    this.decision, {
+    required this.proposed,
+  });
+
+  /// The kind of the logbook entry the airlock keeps it as.
+  static const kind = 'airlock-decision-on-action';
+
+  final TrajectoryId trajectoryId;
+  final PlaceInTrajectory place;
+  final Decision decision;
+
+  /// The [ActionProposedByAgentLoop] logbook entry that asked for the
+  /// action.
+  final EntryId proposed;
+
+  /// This decision as the body of its logbook entry:
+  ///
+  /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
+  ///   then, for an [Allow], its pool and valid-until lines, written only by
+  ///   is_logbook_format. The head alone says allow or deny;
+  /// - one line of JSON: the trajectory, the place, and the decision. An
+  ///   allow is one object whose one key names its case, holding exactly
+  ///   what runs; a deny holds its reach as the program and input that make
+  ///   it, and why.
+  Uint8List toEntryBody() => DecisionBody(
+    ObjectId.parse(proposed.hex)!, // same digest
+    switch (decision) {
+      final Allow<Object?> allow => allow.addressedTo,
+      Deny() => DenyHead.deny,
+    },
+    _jsonLine(
+      JsonObject.of({
+        'trajectory': trajectoryId.hex,
+        'place': place.toJson(),
+        'decision': _decisionToJson(decision),
+      }),
+    ),
+  ).encode();
+
+  /// [body] read back as [toEntryBody] wrote it. The head is read only by
+  /// is_logbook_format's [DecisionBody.parse]; after it comes exactly one
+  /// line of JSON, each part checked as its type checks it, through the
+  /// same validators the decision was built with.
+  ///
+  /// A driver passes the pool it serves as [servedBy], its own
+  /// configuration: an allow addressed to another pool, or a deny, is
+  /// refused. The airlock's history reader passes none and reads every
+  /// decision. Throws a [FormatException] naming the part.
+  static AirlockDecisionOnAction fromEntryBody(
+    Uint8List body, {
+    DriverPool? servedBy,
+    String field = 'decided',
+  }) {
+    final parsed =
+        DecisionBody.parse(body) ??
+        (throw FormatException('$field: not a decision entry body'));
+    final json = _oneJsonLine(parsed.rest, field);
+    return _at(field, () {
+      _exactly(field, json, const {'trajectory', 'place', 'decision'});
+      final decision = _decisionFromJson(
+        json.raw('decision'),
+        parsed.head,
+        '$field.decision',
+      );
+      if (servedBy != null) {
+        switch (decision) {
+          case Deny():
+            throw FormatException('$field: a deny, which no driver takes');
+          case final Allow<Object?> allow when allow.pool != servedBy:
+            throw FormatException(
+              '$field: addressed to ${allow.pool}, not $servedBy',
+            );
+          case Allow<Object?>():
+        }
+      }
+      return AirlockDecisionOnAction._(
+        TrajectoryId.parse(json.string('trajectory')) ??
+            (throw FormatException('$field.trajectory: not a trajectory')),
+        PlaceInTrajectory.parse(json.raw('place')) ??
+            (throw FormatException('$field.place: not a place')),
+        decision,
+        proposed: EntryId.parse(parsed.proposal.hex)!, // same digest
+      );
+    });
+  }
+
+  /// One line for a log: allow or deny, the case and where it goes, never a
+  /// write's content or a request's body in full.
+  String describe() => switch (decision) {
+    AllowedRead(:final path, :final pool) => 'allow read $path to $pool',
+    AllowedReadBytes(:final path, :final pool) =>
+      'allow read bytes $path to $pool',
+    AllowedWrite(:final file, :final pool) =>
+      'allow write ${file.path} (${file.text.length} characters) to $pool',
+    AllowedStart(:final program, :final pool) =>
+      'allow start ${program.value} to $pool',
+    AllowedWebRequests(:final granted, :final pool) =>
+      'allow ${granted.requests.length} web request(s) to '
+          '${{for (final r in granted.requests) r.request.proposed.origin.value}.join(', ')} '
+          'through $pool',
+    AllowedFetch(:final granted, :final pool) =>
+      'allow fetch from ${granted.fetch.origin.value} through $pool',
+    AllowedModelCall(:final call, :final pool) =>
+      'allow model call ${call.request.hex} through $pool',
+    AllowedReply(:final granted, :final pool) =>
+      'allow reply as ${granted.asSignIn.name} through $pool',
+    Deny(:final reach, :final why) => 'deny ${_reachName(reach)}: $why',
+  };
+}
+
+/// [reach]'s program, by name, for [AirlockDecisionOnAction.describe].
+String _reachName(Reach reach) => switch (reach) {
+  Reads(:final path, as: ReadsAs.text) => 'read $path',
+  Reads(:final path, as: ReadsAs.bytes) => 'read bytes $path',
+  Writes(:final file) => 'write ${file.path}',
+  Starts(:final program) => 'start ${program.value}',
+  MakesWebRequests(:final requests) =>
+    'web request(s) to '
+        '${{for (final r in requests) r.origin.value}.join(', ')}',
+  FetchesFromWeb(:final origin) => 'fetch from ${origin.value}',
+  CallsTheModel() => 'model call',
+  RepliesToOwnConversation() => 'reply',
+};
 
 /// [reach] as the program and input that make it.
 Object? _reachToJson(Reach reach) {
@@ -41,43 +171,80 @@ Reach _reachFromJson(JsonObject json, String field) {
   return program._work(json.raw('input'), '$field.input').reach;
 }
 
-Object? _decisionToJson(Decision decision) => {
-  ...switch (decision) {
-    Allow(
-      :final by,
-      :final grantedWeb,
-      :final grantedReply,
-      :final grantedCall,
-    ) =>
-      {
-        // Allow or deny is the head's alone (a pool line or none), never a
-        // key here. Each absent when no rule governs the reach, or when empty or not
-        // granted, as reliedOn is. A model call's `by` is read from its
-        // grantedCall, so it is written once, there. A web grant writes
-        // only each request's rule: the reach beside it holds the requests.
-        if (grantedCall != null)
-          'grantedCall': _callSettingsToJson(grantedCall)
-        else if (by != null)
-          'by': _allowedByToJson(by),
-        if (grantedWeb != null)
-          'grantedRedirects': [
-            for (final g in grantedWeb.requests)
-              encodeRedirectRule(g.redirects),
-          ],
-        if (grantedReply != null)
-          'grantedReply': _grantedReplyToJson(grantedReply),
+/// [decision] as its entry's JSON line holds it, beside the head that says
+/// allow or deny.
+Object? _decisionToJson(Decision decision) {
+  Map<String, Object?> reliedOn() => {
+    if (decision.reliedOn.isNotEmpty)
+      'reliedOn': [for (final e in decision.reliedOn) e.hex],
+  };
+  Map<String, Object?> by(AllowedBy? by) => {
+    if (by != null) 'by': _allowedByToJson(by),
+  };
+  return switch (decision) {
+    Deny(:final reach, :final reason) => {
+      'reach': _reachToJson(reach),
+      'why': _denialToJson(reason),
+      ...reliedOn(),
+    },
+    AllowedRead(:final path, by: final allowedBy) => {
+      'read': {'path': path.toJson(), ...by(allowedBy), ...reliedOn()},
+    },
+    AllowedReadBytes(:final path, by: final allowedBy) => {
+      'readBytes': {'path': path.toJson(), ...by(allowedBy), ...reliedOn()},
+    },
+    AllowedWrite(:final file, by: final allowedBy) => {
+      'write': {'file': file.toJson(), ...by(allowedBy), ...reliedOn()},
+    },
+    AllowedStart(:final program, :final args, by: final allowedBy) => {
+      'start': {
+        'program': program.value,
+        'args': args.toJson(),
+        ...by(allowedBy),
+        ...reliedOn(),
       },
-    Deny(:final reason) => {'why': _denialToJson(reason)},
-  },
-  // Absent when empty, so a decision kept before it existed reads back to
-  // the same bytes.
-  if (decision.reliedOn.isNotEmpty)
-    'reliedOn': [for (final e in decision.reliedOn) e.hex],
-};
+    },
+    AllowedWebRequests(:final granted) => {
+      'makeWebRequests': {
+        'requests': [
+          for (final r in granted.requests)
+            {
+              'request': encodeProposedRequest(r.request.proposed),
+              'redirects': encodeRedirectRule(r.request.redirects),
+              ...by(r.by),
+            },
+        ],
+        ...reliedOn(),
+      },
+    },
+    AllowedFetch(:final granted) => {
+      'fetch': {
+        'request': _webFetchToJson(granted.fetch),
+        'redirects': encodeRedirectRule(granted.request.redirects),
+        ...by(granted.by),
+        ...reliedOn(),
+      },
+    },
+    AllowedModelCall(:final call, :final granted) => {
+      'model': {
+        'request': call.request.hex,
+        'granted': _callSettingsToJson(granted),
+        ...reliedOn(),
+      },
+    },
+    AllowedReply(:final granted, by: final allowedBy) => {
+      'reply': {
+        'granted': _grantedReplyToJson(granted),
+        ...by(allowedBy),
+        ...reliedOn(),
+      },
+    },
+  };
+}
 
 /// [granted] as the logbook holds it: where, as whom, and what its writer
-/// drew, never the requests built from it, which [_grantedReplyFromJson]
-/// builds again through the same `of`.
+/// drew, never the requests built from it, which a reader builds again
+/// through the same `of`.
 Object? _grantedReplyToJson(GrantedReply granted) => {
   'to': encodeReplyEndpoint(granted.to),
   'asSignIn': encodeSignIn(granted.asSignIn),
@@ -102,6 +269,9 @@ Object? _allowedByToJson(AllowedBy by) => switch (by) {
   },
   AllowedByStartingModel(:final rules) => {
     'startingModel': {'rules': rules.hex},
+  },
+  AllowedByMakeup(:final admission) => {
+    'makeup': {'admission': admission.hex},
   },
   AllowedByPerson() => 'person',
 };
@@ -128,14 +298,24 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
       'previous': previous.hex,
     },
   },
+  WaitsOn(:final target, :final allow) => {
+    'waitsOn': {
+      'target': _whatAnActionChangesToJson(target),
+      'allow': allow.hex,
+    },
+  },
+  GrantDoesNotFit(:final why) => {'grantDoesNotFit': why},
   RefusedByRules(:final why) => {'refusedByRules': why},
   RefusedByPerson(:final why) => {'refusedByPerson': why},
 };
 
-/// [target] as a one-key object naming its case.
+/// [target] as a bare word for a case that carries nothing, or a one-key
+/// object naming its case.
 Object? _whatAnActionChangesToJson(WhatAnActionChanges target) =>
     switch (target) {
       ChangesAtOrigin(:final origin) => {'origin': encodeOrigin(origin)},
       ChangesThroughProgram(:final program) => {'program': program.value},
       ChangesFileAt(:final path) => {'file': path.toJson()},
+      ChangesAtAnyOrigin() => 'anyOrigin',
+      ChangesAnything() => 'anything',
     };
