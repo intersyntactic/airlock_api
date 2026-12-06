@@ -43,6 +43,9 @@ per kind of program, and the decision entry is what a driver runs.
   reach (`ChangesAtAnyOrigin` for any public site). A start also changes
   `ChangesAnything`, which meets every target both ways, since a program's
   effects aren't confined. A reply changes nothing to block on.
+- The cost of that: once a program start has stopped partway, it blocks
+  every change on the trajectory, and a partial write or web change blocks
+  every program start, until a person clears it.
 - A start may be allowed by `AllowedByMakeup`, naming the admission entry.
 - The decision entry's JSON line is `{"trajectory", "place", "decision"}`.
   An allow's `decision` is one key naming its case; a deny's holds its

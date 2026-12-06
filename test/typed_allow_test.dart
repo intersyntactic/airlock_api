@@ -1051,11 +1051,28 @@ void main() {
       expect(start.args?.args, ['log', '-1']);
     });
 
-    test('a case with no driver on this machine gives null', () {
-      for (final p in eachCase()) {
+    test('a case with no driver on this machine gives null, through its own '
+        'method only', () {
+      final methods = [
+        'readFile',
+        'readFileBytes',
+        'writeFile',
+        'runExecutable',
+        'makeWebRequests',
+        'fetchFromWeb',
+        'askTheModel',
+        'replyToOwnConversation',
+        'replyToOwnConversation',
+      ];
+      final cases = eachCase();
+      expect(cases, hasLength(methods.length));
+      for (final (i, p) in cases.indexed) {
+        final method = methods[i];
         final allow =
             decide(p).decision as Allow<Object?>; // cast-ok: decided granting
-        expect(allow.carryOut(const _NoDrivers()), isNull, reason: '$allow');
+        final machine = _NoDrivers();
+        expect(allow.carryOut(machine), isNull, reason: method);
+        expect(machine.reached, [method]);
       }
     });
   });
@@ -1298,39 +1315,47 @@ final class _Hands implements CarriesOutEachProgram {
   }
 }
 
-/// A machine with no driver for anything.
+/// A machine with no driver for anything, which records each method it was
+/// asked through.
 final class _NoDrivers implements CarriesOutEachProgram {
-  const _NoDrivers();
+  final reached = <String>[];
+
+  Null _none(String method) {
+    reached.add(method);
+    return null;
+  }
 
   @override
-  Future<Outcome<ReadResult>>? readFile(RelativePath path) => null;
+  Future<Outcome<ReadResult>>? readFile(RelativePath path) => _none('readFile');
 
   @override
-  Future<Outcome<BytesReadResult>>? readFileBytes(RelativePath path) => null;
+  Future<Outcome<BytesReadResult>>? readFileBytes(RelativePath path) =>
+      _none('readFileBytes');
 
   @override
-  Future<Outcome<Wrote>>? writeFile(FileText file) => null;
+  Future<Outcome<Wrote>>? writeFile(FileText file) => _none('writeFile');
 
   @override
   Future<Outcome<ExecResult>>? runExecutable(ProgramName program, Args args) =>
-      null;
+      _none('runExecutable');
 
   @override
   Future<Outcome<List<WebResponse>>>? makeWebRequests(
     List<GrantedRequest> requests,
-  ) => null;
+  ) => _none('makeWebRequests');
 
   @override
-  Future<Outcome<WebResponse>>? fetchFromWeb(GrantedRequest fetch) => null;
+  Future<Outcome<WebResponse>>? fetchFromWeb(GrantedRequest fetch) =>
+      _none('fetchFromWeb');
 
   @override
   Future<Outcome<ModelReply>>? askTheModel(
     ModelRequestEntryId call,
     CallSettingsGranted granted,
-  ) => null;
+  ) => _none('askTheModel');
 
   @override
   Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
     GrantedReply granted,
-  ) => null;
+  ) => _none('replyToOwnConversation');
 }
