@@ -181,7 +181,7 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
   );
 
   /// [pieces] granted to go to [to] as [asSignIn]; null when there are
-  /// none, or [to] has no text field to put them in.
+  /// none.
   static GrantedReplyWithPinnedBody? of(
     RepliesWithPinnedBodyFields to, {
     required SignIn asSignIn,
@@ -191,7 +191,6 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
     final requests = <GrantedRequest>[];
     for (final piece in pieces) {
       final body = to.pinned.replyBody(piece);
-      if (body == null) return null;
       requests.add(
         GrantedRequest.under(
           ProposedRequest.change(
