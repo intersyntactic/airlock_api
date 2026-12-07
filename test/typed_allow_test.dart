@@ -1172,6 +1172,9 @@ void main() {
       (() => [ProposedRequest.get(teams, path: conversation)], 'a GET'),
       // Nothing drawn.
       (() => <ProposedRequest>[], 'nothing'),
+      // The writer throws an exception, or a bug's error.
+      (() => throw const FormatException('cannot write'), 'an exception'),
+      (() => throw RangeError.range(9, 0, 4), 'an error'),
     ]) {
       final reply = decide(
         proposalOf(
@@ -1191,6 +1194,24 @@ void main() {
         isA<GrantDoesNotFit>(),
         reason: why,
       );
+    }
+  });
+
+  test('a writer that throws is a recorded deny, not a throw', () {
+    for (final reply in <ReplyEndpointWithWriter>[
+      UnderWebAddressWithWriter(
+        teamsEndpoint,
+        _DrawsTeamsRequests(() => throw StateError('writer bug')),
+      ),
+      PinnedBodyWithWriter(slackEndpoint, _ThrowsPinnedPieces()),
+    ]) {
+      final d = decide(
+        proposalOf(Program.replyToOwnConversation, content, reply: reply),
+      );
+      expect(switch (throughBody(d).decision) {
+        Deny(:final reason) => reason,
+        Allow<Object?>() => null,
+      }, isA<ReplyDoesNotFitEndpoint>());
     }
   });
 
@@ -1233,6 +1254,25 @@ final class _DrawsTeamsRequests
     TrajectoryId trajectory,
     ReplyContent content,
   ) => draws();
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not posted in a test');
+}
+
+/// A Slack writer with a bug: cutting the text throws.
+final class _ThrowsPinnedPieces implements WritesPinnedBodyReplyRequests {
+  @override
+  Set<({Origin origin, WebPath path})> get addresses => {
+    (origin: slackEndpoint.origin, path: slackEndpoint.path),
+  };
+
+  @override
+  List<ReplyText> draw(
+    RepliesWithPinnedBodyFields to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => throw RangeError.range(9, 0, 4);
 
   @override
   Outcome<ServerAssignedMessageId> posted(WebResponse response) =>

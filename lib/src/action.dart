@@ -846,7 +846,7 @@ final class RedirectRuleDoesNotFit extends GrantDoesNotFit {
 }
 
 /// The reply, as its endpoint's writer drew it, can't be sent to that
-/// endpoint.
+/// endpoint, or the writer threw while drawing it.
 final class ReplyDoesNotFitEndpoint extends GrantDoesNotFit {
   const ReplyDoesNotFitEndpoint();
 
