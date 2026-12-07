@@ -1,0 +1,1361 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
+import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
+import 'package:is_logbook_format/is_logbook_format.dart'
+    show DecisionBody, DenyHead;
+import 'package:is_model_vocabulary/is_model_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
+import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
+import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+import 'package:is_shapes/testing.dart';
+import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
+import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
+import 'package:test/test.dart';
+
+import 'fixtures.dart';
+
+final suit = Suit.parse('suit-1')!;
+final otherSuit = Suit.parse('suit-2')!;
+final trajectoryId = idOf('started root');
+final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
+final until = DateTime.utc(2026, 12, 7, 12);
+final admission = fixtureEntryId('the admission');
+final makeup = AllowedByMakeup(admission: admission);
+final claudeCodeDriver = DriverPoolName.parse('claude-code-driver')!;
+
+final notes = FileText(RelativePath('notes.txt'), 'the secret text');
+final git = ProgramName.parse('git')!;
+final downloads = Origin.parse('https://downloads.example')!;
+final modelCall = ModelRequestEntryId(
+  request: fixtureEntryId('a model request'),
+);
+final content = ReplyContent(text: ReplyText.parse('done')!);
+
+final teamsEndpoint = RepliesUnderWebAddress(
+  AddressPrefix.of(teams, PathPrefix.parse('/v3/conversations/c/')!),
+);
+final slackEndpoint = RepliesWithPinnedBodyFields.at(
+  origin: Origin.parse('https://slack.com')!,
+  path: WebPath.parse('/api/chat.postMessage')!,
+  pinned: PinnedBodyFields.pinning({
+    BodyFieldName.parse('channel')!: 'C123',
+  }, textField: BodyFieldName.parse('text')!)!,
+)!;
+
+/// Draws one Teams message of the reply's text.
+final class _TeamsWriter
+    implements WritesReplyRequests<RepliesUnderWebAddress> {
+  @override
+  List<ProposedRequest> draw(
+    RepliesUnderWebAddress to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => [
+    ProposedRequest.change(
+      teams,
+      method: ChangingMethod.post,
+      path: conversation,
+      body: RequestBody(teamsMessageOf(content.text.value), ContentType.json),
+    ),
+  ];
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not posted in a test');
+}
+
+/// Draws the reply's text as one Slack message.
+final class _SlackWriter implements WritesPinnedBodyReplyRequests {
+  @override
+  Set<({Origin origin, WebPath path})> get addresses => {
+    (origin: slackEndpoint.origin, path: slackEndpoint.path),
+  };
+
+  @override
+  List<ReplyText> draw(
+    RepliesWithPinnedBodyFields to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => [content.text];
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not posted in a test');
+}
+
+final toTeams = UnderWebAddressWithWriter(teamsEndpoint, _TeamsWriter());
+final toSlack = PinnedBodyWithWriter(slackEndpoint, _SlackWriter());
+
+/// [program] on [input] as the logbook stores the proposal.
+Uint8List stored<I, O>(Program<I, O> program, I input) => utf8.encode(
+  '${ActionProposedByAgentLoop.kind}\n-\n${program.proposal(input, at: place)}',
+);
+
+/// [program] on [input] read as a proposal on this test's trajectory.
+ProposalToDecide proposalOf<I, O>(
+  Program<I, O> program,
+  I input, {
+  ReplyEndpointWithWriter? reply,
+  Suit? on,
+}) => switch (ProposalToDecide.read(stored(program, input), (
+  id: trajectoryId,
+  suit: on ?? suit,
+  reply: reply,
+))) {
+  final ProposalToDecide proposal => proposal,
+  NotAProposalToDecide(:final why) => fail('not a proposal: $why'),
+};
+
+/// The model driver for the one sign-in this test deploys one for.
+ModelPool? modelPools(ModelSignInName signIn) =>
+    signIn.name == 'nick-claude-team'
+    ? ModelPool.named(claudeCodeDriver)
+    : null;
+
+/// [proposal] decided with every callback granting, unless given.
+AirlockDecisionOnAction decide(
+  ProposalToDecide proposal, {
+  Blocked? blocked,
+  ReadRuling? read,
+  StartRuling? start,
+  WebRequestsRuling? web,
+  FetchRuling? fetch,
+  ModelCallRuling? model,
+  ModelPool? Function(ModelSignInName signIn)? modelPoolOf,
+}) => proposal.decided(
+  validUntil: until,
+  blocked: blocked ?? {},
+  modelPoolOf: modelPoolOf ?? modelPools,
+  onRead: (_) => read ?? const GrantRead(by: null),
+  onWrite: (_) => GrantWrite(by: byRow),
+  onStart: (_) => start ?? GrantStart(by: makeup),
+  onWebRequests: (_) =>
+      web ??
+      GrantWebRequests(
+        ruleFor: (_) => (rule: const FollowsNoRedirect(), by: byRow),
+      ),
+  onFetch: (_) =>
+      fetch ??
+      const GrantFetch(rule: FollowsNoRedirect(), by: AllowedByPerson()),
+  onModelCall: (_) =>
+      model ?? GrantModelCall(CallGoesAsStartingModel(sonnet, rules: rules)),
+  onReply: (_) => GrantReply(signIn: hart, by: byRow),
+);
+
+/// One proposal of each case.
+List<ProposalToDecide> eachCase() => [
+  proposalOf(Program.read, RelativePath('a.dart')),
+  proposalOf(Program.readBytes, RelativePath('a.docx')),
+  proposalOf(Program.write, notes),
+  proposalOf(Executable(git), const Args(['status'])),
+  proposalOf(Program.makeWebRequests, ChangingRequests.of([teamsPost('hi')])!),
+  proposalOf(Program.fetch, WebFetch(teams, keep: BodyToKeep.text)),
+  proposalOf(Program.askTheModel, modelCall),
+  proposalOf(Program.replyToOwnConversation, content, reply: toTeams),
+  proposalOf(Program.replyToOwnConversation, content, reply: toSlack),
+];
+
+/// [d] read back from its own entry body, as the airlock's history reads it.
+AirlockDecisionOnAction throughBody(AirlockDecisionOnAction d) =>
+    AirlockDecisionOnAction.readFromHistory(d.toEntryBody());
+
+/// Why [body] is refused; null when it reads.
+String? whyNot(Uint8List body) {
+  try {
+    AirlockDecisionOnAction.readFromHistory(body);
+    return null;
+  } on FormatException catch (e) {
+    return e.message;
+  }
+}
+
+/// [d]'s body with its JSON line's `decision` replaced by [decision], and
+/// its head's pool by [pool] when given.
+Uint8List rewritten(
+  AirlockDecisionOnAction d,
+  Object? decision, {
+  DriverPoolName? pool,
+}) {
+  final parsed = DecisionBody.parse(d.toEntryBody())!;
+  final json = jsonDecode(
+    utf8.decode(parsed.rest),
+  ) as Map<String, Object?>; // cast-ok: a test reads back the object it wrote
+  return DecisionBody(parsed.proposal, switch ((parsed.head, pool)) {
+    (final AllowHead head, final pool?) => AllowHead(pool, head.validUntil),
+    (final head, _) => head,
+  }, utf8.encode('${jsonEncode({...json, 'decision': decision})}\n')).encode();
+}
+
+/// [d]'s decision as its JSON line holds it.
+Map<String, Object?> decisionJson(AirlockDecisionOnAction d) {
+  final parsed = DecisionBody.parse(d.toEntryBody())!;
+  final json = jsonDecode(
+    utf8.decode(parsed.rest),
+  ) as Map<String, Object?>; // cast-ok: a test reads back the object it wrote
+  return json['decision']! as Map<String, Object?>; // cast-ok: as written above
+}
+
+/// Records each method it is handed and what with.
+final class _Records implements CarriesOutEachProgram {
+  final handed = <String>[];
+
+  Future<Outcome<T>> _record<T>(String what) async {
+    handed.add(what);
+    return const NothingRan('recorded');
+  }
+
+  @override
+  Future<Outcome<ReadResult>> readFile(RelativePath path) =>
+      _record('readFile ${path.value}');
+
+  @override
+  Future<Outcome<BytesReadResult>> readFileBytes(RelativePath path) =>
+      _record('readFileBytes ${path.value}');
+
+  @override
+  Future<Outcome<Wrote>> writeFile(FileText file) =>
+      _record('writeFile ${file.path.value}');
+
+  @override
+  Future<Outcome<ExecResult>> runExecutable(ProgramName program, Args args) =>
+      _record('runExecutable ${program.value} ${args.args}');
+
+  @override
+  Future<Outcome<List<WebResponse>>> makeWebRequests(
+    List<GrantedRequest> requests,
+  ) => _record(
+    'makeWebRequests ${[for (final r in requests) r.proposed.origin.value]}',
+  );
+
+  @override
+  Future<Outcome<WebResponse>> fetchFromWeb(GrantedRequest fetch) =>
+      _record('fetchFromWeb ${fetch.proposed.origin.value}');
+
+  @override
+  Future<Outcome<ModelReply>> askTheModel(
+    ModelRequestEntryId call,
+    CallSettingsGranted granted,
+  ) => _record('askTheModel ${granted.settings.model.value}');
+
+  @override
+  Future<Outcome<List<PostedMessage>>> replyToOwnConversation(
+    GrantedReply granted,
+  ) => _record('replyToOwnConversation ${granted.asSignIn.name}');
+}
+
+void main() {
+  test('each case is built from its proposal and addressed to its kind of '
+      'pool', () async {
+    final decided = [for (final p in eachCase()) decide(p).decision];
+    expect(
+      [for (final d in decided) d.runtimeType],
+      [
+        AllowedRead,
+        AllowedReadBytes,
+        AllowedWrite,
+        AllowedStart,
+        AllowedWebRequests,
+        AllowedFetch,
+        AllowedModelCall,
+        AllowedReply,
+        AllowedReply,
+      ],
+    );
+    expect(
+      [
+        for (final d in decided)
+          switch (d) {
+            final Allow<Object?> allow => allow.addressedTo.pool.name,
+            Deny() => 'deny',
+          },
+      ],
+      [
+        'file-driver-suit-1',
+        'file-driver-suit-1',
+        'file-driver-suit-1',
+        'program-driver-suit-1',
+        'web-driver',
+        'web-driver',
+        'claude-code-driver',
+        'web-driver',
+        'web-driver',
+      ],
+    );
+    final by = _Records();
+    for (final d in decided) {
+      if (d case final Allow<Object?> allow) await allow.carryOut(by);
+    }
+    expect(by.handed, [
+      'readFile a.dart',
+      'readFileBytes a.docx',
+      'writeFile notes.txt',
+      'runExecutable git [status]',
+      'makeWebRequests [https://smba.trafficmanager.net]',
+      'fetchFromWeb https://smba.trafficmanager.net',
+      'askTheModel claude-sonnet-5-5',
+      'replyToOwnConversation hart-bot',
+      'replyToOwnConversation hart-bot',
+    ]);
+  });
+
+  test('every decision reads back to the same bytes, its head saying allow '
+      'or deny', () {
+    final decisions = [
+      for (final p in eachCase()) decide(p),
+      decide(
+        proposalOf(Program.read, RelativePath('a.dart')),
+        read: Refuse(NoRowCovers(rules: rules), reliedOn: [admission]),
+      ),
+    ];
+    for (final d in decisions) {
+      final body = d.toEntryBody();
+      final back = AirlockDecisionOnAction.readFromHistory(body);
+      expect(back.toEntryBody(), body, reason: d.describe());
+      expect(back.trajectoryId, trajectoryId);
+      expect(back.place, place);
+      expect(back.decision.runtimeType, d.decision.runtimeType);
+      expect(
+        DecisionBody.parse(body)!.head,
+        d.decision is Deny ? same(DenyHead.deny) : isA<AllowHead>(),
+      );
+    }
+    final denied = decisions.last.decision;
+    expect(denied, isA<Deny>());
+    expect(denied.reliedOn, [admission]);
+  });
+
+  test('an allow keeps exactly what its proposal asked: the write, the '
+      'program and its args, each request', () {
+    final write = decide(proposalOf(Program.write, notes)).decision;
+    expect(write, isA<AllowedWrite>());
+    final written = (write as AllowedWrite).file; // cast-ok: checked above
+    expect((written.path, written.text), (notes.path, notes.text));
+    final start =
+        decide(proposalOf(Executable(git), const Args(['log', '-1']))).decision
+            as AllowedStart; // cast-ok: a start proposal decided granting
+    expect((start.program, start.by), (git, makeup));
+    expect(start.args.args, ['log', '-1']);
+    final web =
+        decide(
+              proposalOf(
+                Program.makeWebRequests,
+                ChangingRequests.of([teamsPost('a'), teamsPost('b')])!,
+              ),
+            ).decision
+            as AllowedWebRequests; // cast-ok: a web proposal decided granting
+    expect(
+      [for (final r in web.granted.requests) r.request.proposed.body?.text],
+      [teamsMessageOf('a'), teamsMessageOf('b')],
+    );
+    expect([for (final r in web.granted.requests) r.by], [byRow, byRow]);
+  });
+
+  test("a driver's read returns only an allow addressed to its own pool; "
+      'a deny or another pool is nothing for it, not a throw', () {
+    final write = decide(proposalOf(Program.write, notes));
+    final forFiles = AirlockDecisionOnAction.readForDriverPool(
+      write.toEntryBody(),
+      FilePool(suit),
+    );
+    expect(
+      switch (forFiles) {
+        ForThisPool(:final allow, :final entry) => (
+          allow.runtimeType,
+          entry.proposed,
+        ),
+        NotForThisPool() => null,
+      },
+      (AllowedWrite, write.proposed),
+    );
+    for (final pool in <DriverPool>[
+      FilePool(otherSuit),
+      ProgramPool(suit),
+      WebPool.web,
+      ModelPool.named(claudeCodeDriver)!,
+    ]) {
+      expect(
+        AirlockDecisionOnAction.readForDriverPool(write.toEntryBody(), pool),
+        isA<NotForThisPool>(),
+        reason: '$pool',
+      );
+    }
+    final model = decide(proposalOf(Program.askTheModel, modelCall));
+    expect(
+      AirlockDecisionOnAction.readForDriverPool(
+        model.toEntryBody(),
+        ModelPool.named(claudeCodeDriver)!,
+      ),
+      isA<ForThisPool>(),
+    );
+    final denied = decide(
+      proposalOf(Program.write, notes),
+      blocked: {
+        StoppedPartwayAt(admission, {ChangesFileAt(notes.path)}),
+      },
+    );
+    expect(
+      AirlockDecisionOnAction.readForDriverPool(
+        denied.toEntryBody(),
+        FilePool(suit),
+      ),
+      isA<NotForThisPool>(),
+    );
+    // Malformed bytes still throw.
+    expect(
+      () => AirlockDecisionOnAction.readForDriverPool(
+        Uint8List.fromList(utf8.encode('not a body')),
+        FilePool(suit),
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('a cross-kind mix has no encoding', () {
+    final write = decide(proposalOf(Program.write, notes));
+    final json = decisionJson(write);
+    final writeCase =
+        json['write']! as Map<String, Object?>; // cast-ok: as written
+    final fetch = decide(
+      proposalOf(Program.fetch, WebFetch(teams, keep: BodyToKeep.text)),
+    );
+    final fetchCase = decisionJson(fetch)['fetch'];
+    for (final (body, said) in [
+      // A write under the web pool.
+      (
+        rewritten(write, json, pool: WebPool.web.name),
+        'decided.decision.write: addressed to web-driver, which is not a pool '
+            'of its kind',
+      ),
+      // A model call under a suit's file pool.
+      (
+        rewritten(
+          decide(proposalOf(Program.askTheModel, modelCall)),
+          decisionJson(decide(proposalOf(Program.askTheModel, modelCall))),
+          pool: filePoolOf(suit),
+        ),
+        'decided.decision.model: addressed to file-driver-suit-1, which is '
+            'not a pool of its kind',
+      ),
+      // A write carrying a fetch's request.
+      (
+        rewritten(write, {
+          'write': {...writeCase, 'request': fetchCase},
+        }),
+        'decided.decision.write: unexpected',
+      ),
+      // Two cases in one decision.
+      (
+        rewritten(write, {'write': writeCase, 'fetch': fetchCase}),
+        'decided.decision: not one case',
+      ),
+      // A start's by on a write.
+      (
+        rewritten(write, {
+          'write': {
+            ...writeCase,
+            'by': {
+              'makeup': {'admission': admission.hex},
+            },
+          },
+        }),
+        'decided.decision.write.by: not a row or the person',
+      ),
+    ]) {
+      expect(whyNot(body), startsWith(said));
+    }
+  });
+
+  test('a model call goes to the driver its sign-in maps to, and one no '
+      'driver serves is denied as a grant that does not fit', () {
+    final noDriver = decide(
+      proposalOf(Program.askTheModel, modelCall),
+      modelPoolOf: (_) => null,
+    ).decision;
+    expect(switch (noDriver) {
+      Deny(reason: NoModelDriverForSignIn(:final signIn)) => signIn,
+      _ => null,
+    }, sonnet.signIn);
+    // The model is told no sign-in.
+    expect(
+      (noDriver as Deny).why,
+      isNot(contains('nick-claude-team')),
+    ); // cast-ok: checked above
+    // A file, program or web pool's name is no model driver's pool.
+    for (final name in [
+      filePoolOf(suit),
+      programPoolOf(suit),
+      WebPool.web.name,
+    ]) {
+      expect(ModelPool.named(name), isNull, reason: '$name');
+    }
+  });
+
+  test('a reply is drawn from its own content to the endpoint on record, as '
+      'the ruling\'s sign-in', () {
+    final teamsReply =
+        decide(
+              proposalOf(
+                Program.replyToOwnConversation,
+                content,
+                reply: toTeams,
+              ),
+            ).decision
+            as AllowedReply; // cast-ok: a reply decided granting
+    final granted =
+        teamsReply.granted
+            as GrantedReplyUnderWebAddress; // cast-ok: a Teams endpoint
+    expect(granted.to, same(teamsEndpoint));
+    expect(
+      [
+        for (final r in granted.requests)
+          (r.proposed.signIn, r.proposed.body?.text),
+      ],
+      [(hart, teamsMessageOf('done'))],
+    );
+    expect(teamsReply.by, byRow);
+  });
+
+  test('a reply through a driver is denied as a grant that does not fit, '
+      'and a trajectory with no endpoint is refused', () {
+    final whatsApp = decide(
+      proposalOf(
+        Program.replyToOwnConversation,
+        content,
+        reply: ThroughDriverEndpoint(ownWhatsApp),
+      ),
+    ).decision;
+    expect(switch (whatsApp) {
+      Deny(:final reason) => reason,
+      Allow<Object?>() => null,
+    }, isA<GrantDoesNotFit>());
+    expect(
+      (whatsApp as Deny).why,
+      'no driver sends a reply to this endpoint',
+    ); // cast-ok: checked above
+    final none = decide(proposalOf(Program.replyToOwnConversation, content))
+        .decision;
+    expect(
+      (none as Deny).reason,
+      isA<RefusedByRules>(),
+    ); // cast-ok: no endpoint
+    expect(none.why, 'no reply endpoint');
+  });
+
+  test('a reply never blocks and is never blocked', () {
+    final reply = decide(
+      proposalOf(Program.replyToOwnConversation, content, reply: toTeams),
+      blocked: {
+        StoppedPartwayAt(admission, {
+          ChangesAtOrigin(teams),
+          const ChangesAnything(),
+        }),
+      },
+    ).decision;
+    expect(reply, isA<AllowedReply>());
+    expect(changesOf(reply), isEmpty);
+  });
+
+  group('blocking', () {
+    final first = fixtureEntryId('the first partial');
+    final second = fixtureEntryId('the second partial');
+    final inFlight = fixtureEntryId('an allow in flight');
+    final file = ChangesFileAt(notes.path);
+
+    Decision writeUnder(Blocked blocked) =>
+        decide(proposalOf(Program.write, notes), blocked: blocked).decision;
+
+    test('two partials on one target: clearing one leaves it blocked', () {
+      final both = {
+        StoppedPartwayAt(first, {file}),
+        StoppedPartwayAt(second, {file}),
+      };
+      expect(both, hasLength(2));
+      expect(switch (writeUnder(both)) {
+        Deny(reason: MayHaveRunBefore(:final previous)) => previous,
+        _ => null,
+      }, first);
+      final firstCleared = {...both}..remove(StoppedPartwayAt(first, {}));
+      expect(switch (writeUnder(firstCleared)) {
+        Deny(reason: MayHaveRunBefore(:final previous)) => previous,
+        _ => null,
+      }, second);
+      expect(writeUnder({}), isA<AllowedWrite>());
+    });
+
+    test('an allow in flight gives WaitsOn, and a partial run comes first', () {
+      expect(
+        switch (writeUnder({
+          InFlight(inFlight, {file}),
+        })) {
+          Deny(reason: WaitsOn(:final allow, :final target)) => (allow, target),
+          _ => null,
+        },
+        (inFlight, file),
+      );
+      expect(switch (writeUnder({
+        InFlight(inFlight, {file}),
+        StoppedPartwayAt(first, {file}),
+      })) {
+        Deny(:final reason) => reason,
+        Allow<Object?>() => null,
+      }, isA<MayHaveRunBefore>());
+      // Another file isn't blocked.
+      expect(
+        writeUnder({
+          InFlight(inFlight, {ChangesFileAt(RelativePath('other.txt'))}),
+        }),
+        isA<AllowedWrite>(),
+      );
+    });
+
+    test('a start that stopped partway blocks every change', () {
+      final startPartial = {
+        StoppedPartwayAt(first, {
+          ChangesThroughProgram(git),
+          const ChangesAnything(),
+        }),
+      };
+      expect(writeUnder(startPartial), isA<Deny>());
+      expect(
+        decide(
+          proposalOf(Program.fetch, WebFetch(teams, keep: BodyToKeep.text)),
+          blocked: startPartial,
+        ).decision,
+        isA<Deny>(),
+      );
+      expect(
+        decide(
+          proposalOf(Executable(git), const Args(['status'])),
+          blocked: startPartial,
+        ).decision,
+        isA<Deny>(),
+      );
+    });
+
+    test('a start is blocked by any earlier change, partial or in flight', () {
+      final start = proposalOf(Executable(git), const Args(['status']));
+      Object? blockedBy(Blocked blocked) =>
+          switch (decide(start, blocked: blocked).decision) {
+            Deny(reason: MayHaveRunBefore(:final target)) => target,
+            Deny(reason: WaitsOn(:final target)) => target,
+            _ => null,
+          };
+      expect(
+        blockedBy({
+          StoppedPartwayAt(first, {file}),
+        }),
+        file,
+      );
+      expect(
+        blockedBy({
+          InFlight(inFlight, {ChangesAtOrigin(teams)}),
+        }),
+        ChangesAtOrigin(teams),
+      );
+      expect(decide(start, blocked: {}).decision, isA<AllowedStart>());
+    });
+
+    test("a deny names the blocking entry's target, not the proposed "
+        'change', () {
+      // A partial start blocks a write through its ChangesAnything.
+      expect(switch (writeUnder({
+        StoppedPartwayAt(first, {
+          ChangesThroughProgram(git),
+          const ChangesAnything(),
+        }),
+      })) {
+        Deny(reason: MayHaveRunBefore(:final target)) => target,
+        _ => null,
+      }, const ChangesAnything());
+    });
+
+    test('ChangesAnything meets every target, both ways', () {
+      const anything = ChangesAnything();
+      final targets = <WhatAnActionChanges>[
+        file,
+        ChangesAtOrigin(teams),
+        ChangesThroughProgram(git),
+        const ChangesAtAnyOrigin(),
+        anything,
+      ];
+      expect([for (final t in targets) anything.blocks(t)], everyElement(true));
+      expect([for (final t in targets) t.blocks(anything)], everyElement(true));
+    });
+
+    test('any origin blocks every origin, both ways, and no file', () {
+      const any = ChangesAtAnyOrigin();
+      expect(any.blocks(ChangesAtOrigin(teams)), isTrue);
+      expect(ChangesAtOrigin(teams).blocks(any), isTrue);
+      expect(any.blocks(file), isFalse);
+      expect(
+        ChangesAtOrigin(teams).blocks(ChangesAtOrigin(downloads)),
+        isFalse,
+      );
+    });
+  });
+
+  test('what an allow changes counts every origin its redirect rules can '
+      'reach', () {
+    final toDownloads = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([teamsPost('a')])!,
+      ),
+      web: GrantWebRequests(
+        ruleFor: (_) => (rule: RedirectsTo.of([downloads])!, by: byRow),
+      ),
+    ).decision;
+    expect(changesOf(toDownloads), {
+      ChangesAtOrigin(teams),
+      ChangesAtOrigin(downloads),
+    });
+    final anywhere = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
+      fetch: const GrantFetch(
+        rule: RedirectsToAnyPublicSite(),
+        by: AllowedByPerson(),
+      ),
+    ).decision;
+    expect(changesOf(anywhere), {
+      ChangesAtOrigin(downloads),
+      const ChangesAtAnyOrigin(),
+    });
+    expect(
+      changesOf(decide(proposalOf(Program.read, RelativePath('a'))).decision),
+      isEmpty,
+    );
+  });
+
+  test('a redirect rule its request can not follow is a grant that does not '
+      'fit, never an allow', () {
+    // Any public site is never paired with a request that has a sign-in.
+    final signed = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([teamsPost('a')])!,
+      ),
+      web: GrantWebRequests(
+        ruleFor: (_) => (rule: const RedirectsToAnyPublicSite(), by: byRow),
+      ),
+    ).decision;
+    expect(
+      (signed as Deny).reason,
+      isA<GrantDoesNotFit>(),
+    ); // cast-ok: checked by type
+  });
+
+  test("a proposal's id is the hash of what the logbook stored, header and "
+      'body', () {
+    final bytes = stored(Program.read, RelativePath('a.dart'));
+    final read = ProposalToDecide.read(bytes, (
+      id: trajectoryId,
+      suit: suit,
+      reply: null,
+    ));
+    expect(read.id.hex, ObjectId.of(bytes).hex);
+    final elsewhere = utf8.encode(
+      '${ActionProposedByAgentLoop.kind}\n${read.id.hex}\n'
+      '${Program.read.proposal(RelativePath('a.dart'), at: place)}',
+    );
+    expect(
+      ProposalToDecide.read(elsewhere, (
+        id: trajectoryId,
+        suit: suit,
+        reply: null,
+      )).id,
+      isNot(read.id),
+    );
+    for (final (bytes, why) in [
+      (utf8.encode('no header'), 'not a logbook request'),
+      (utf8.encode('other-kind\n-\n{}'), 'not a proposal'),
+      (
+        utf8.encode('${ActionProposedByAgentLoop.kind}\n-\n{"program": 1}'),
+        'not a proposal',
+      ),
+    ]) {
+      expect(switch (ProposalToDecide.read(bytes, (
+        id: trajectoryId,
+        suit: suit,
+        reply: null,
+      ))) {
+        NotAProposalToDecide(:final why) => why,
+        ProposalToDecide() => null,
+      }, why);
+    }
+  });
+
+  test("a deny's reason reads back, the new cases among them", () {
+    for (final reason in <DenialReason>[
+      MayHaveRunBefore(const ChangesAnything(), previous: admission),
+      MayHaveRunBefore(const ChangesAtAnyOrigin(), previous: admission),
+      WaitsOn(ChangesFileAt(notes.path), allow: admission),
+      NoModelDriverForSignIn(sonnet.signIn),
+      const RedirectRuleDoesNotFit(),
+      const ReplyDoesNotFitEndpoint(),
+      const NoDriverForReplyEndpoint(),
+      NoRowCovers(rules: rules),
+      const RefusedByPerson('stopped'),
+    ]) {
+      final d = decide(
+        proposalOf(Program.read, RelativePath('a.dart')),
+        read: Refuse(reason),
+      );
+      final back =
+          throughBody(d).decision as Deny; // cast-ok: decided as a deny
+      expect(
+        (back.reason.runtimeType, back.why, back.by),
+        (reason.runtimeType, reason.why, reason.by),
+      );
+      expect(back.reach, isA<Reads>());
+      if (back.reason case NoModelDriverForSignIn(:final signIn)) {
+        expect(signIn, sonnet.signIn);
+        expect(back.why, isNot(contains(signIn.name)));
+      }
+    }
+  });
+
+  test('a program argument cannot forge a pool line', () {
+    final forging = decide(
+      proposalOf(
+        Executable(git),
+        const Args(['x\npool other-pool\nvalid-until 0\n{"forged": true}']),
+      ),
+    );
+    final head =
+        DecisionBody.parse(forging.toEntryBody())!.head
+            as AllowHead; // cast-ok: decided as an allow
+    expect(head.pool, programPoolOf(suit));
+    expect(head.validUntil, until);
+  });
+
+  test("describing a decision never prints a write's text", () {
+    final line = decide(proposalOf(Program.write, notes)).describe();
+    expect(line, contains('notes.txt'));
+    expect(line, isNot(contains(notes.text)));
+  });
+
+  test('a malformed decision is refused, naming the part', () {
+    final read = decide(proposalOf(Program.read, RelativePath('a.dart')));
+    final readCase =
+        decisionJson(read)['read']!
+            as Map<String, Object?>; // cast-ok: as written
+    for (final (decision, said) in [
+      ({'remove': readCase}, 'decided.decision: not a case: remove'),
+      ('read', 'decided.decision: not a case: read'),
+      (
+        {
+          'read': {...readCase, 'path': 42},
+        },
+        'decided.decision.read.path',
+      ),
+      (
+        {
+          'read': {...readCase, 'by': null},
+        },
+        'decided.decision.read.by: null',
+      ),
+      (
+        {
+          'read': {
+            ...readCase,
+            'by': {
+              'startingModel': {'rules': rules.hex},
+            },
+          },
+        },
+        'decided.decision.read.by: not a row or the person',
+      ),
+      (
+        {
+          'read': {
+            ...readCase,
+            'reliedOn': ['not hex'],
+          },
+        },
+        'decided.decision.read.reliedOn[0]: not an entry id',
+      ),
+    ]) {
+      expect(whyNot(rewritten(read, decision)), startsWith(said));
+    }
+  });
+
+  test('changing requests are never empty and never a GET', () {
+    expect(ChangingRequests.of([]), isNull);
+    expect(
+      ChangingRequests.of([
+        teamsPost('a'),
+        ProposedRequest.get(teams, path: conversation),
+      ]),
+      isNull,
+    );
+    final post = teamsPost('a');
+    expect(ChangingRequests.of([post])?.requests.single, same(post));
+  });
+
+  group('what a driver is handed', () {
+    /// [proposal] decided granting, carried out by a fresh [_Hands].
+    Future<_Hands> handed(
+      ProposalToDecide proposal, {
+      WebRequestsRuling? web,
+      FetchRuling? fetch,
+    }) async {
+      final hands = _Hands();
+      final allow =
+          decide(proposal, web: web, fetch: fetch).decision
+              as Allow<Object?>; // cast-ok: decided granting
+      await allow.carryOut(hands);
+      return hands;
+    }
+
+    test('web requests reach the driver exactly as the allow holds them, '
+        'each bound to its own rule', () async {
+      final toDownloads = RedirectsTo.of([downloads])!;
+      final hands = await handed(
+        proposalOf(
+          Program.makeWebRequests,
+          ChangingRequests.of([teamsPost('a'), teamsPost('b')])!,
+        ),
+        web: GrantWebRequests(
+          ruleFor: (request) => (
+            rule: request.body?.text == teamsMessageOf('a')
+                ? const FollowsNoRedirect()
+                : toDownloads,
+            by: byRow,
+          ),
+        ),
+      );
+      expect(
+        [
+          for (final r in hands.requests!)
+            (r.proposed.origin, r.proposed.signIn, r.proposed.body?.text),
+        ],
+        [
+          (teams, hart, teamsMessageOf('a')),
+          (teams, hart, teamsMessageOf('b')),
+        ],
+      );
+      expect(
+        [for (final r in hands.requests!) r.redirects],
+        [const FollowsNoRedirect(), toDownloads],
+      );
+    });
+
+    test('a fetch reaches the driver as one GET bound to its one rule, '
+        'keeping its body as asked', () async {
+      final toTeams = RedirectsTo.of([teams])!;
+      final hands = await handed(
+        proposalOf(
+          Program.fetch,
+          WebFetch(
+            downloads,
+            path: WebPath.parse('/report.docx')!,
+            keep: BodyToKeep.bytes,
+          ),
+        ),
+        fetch: GrantFetch(rule: toTeams, by: const AllowedByPerson()),
+      );
+      final fetch = hands.fetch!;
+      expect(fetch.proposed.method, Method.get);
+      expect(
+        (fetch.proposed.origin, fetch.proposed.path, fetch.proposed.keep),
+        (downloads, WebPath.parse('/report.docx'), BodyToKeep.bytes),
+      );
+      expect(fetch.proposed.body, isNull);
+      expect(fetch.redirects, toTeams);
+    });
+
+    test('a reply sends exactly the requests its writer drew, to the '
+        "record's endpoint, as the ruling's sign-in", () async {
+      final teamsHands = await handed(
+        proposalOf(Program.replyToOwnConversation, content, reply: toTeams),
+      );
+      final teamsReply =
+          teamsHands.reply!
+              as GrantedReplyUnderWebAddress; // cast-ok: a Teams endpoint
+      expect(teamsReply.to, same(teamsEndpoint));
+      expect(teamsReply.asSignIn, hart);
+      expect(
+        [
+          for (final r in teamsReply.requests)
+            (
+              r.proposed.path,
+              r.proposed.signIn,
+              r.proposed.body?.text,
+              r.redirects,
+            ),
+        ],
+        [
+          (
+            conversation,
+            hart,
+            teamsMessageOf('done'),
+            RedirectsStayUnder(teamsEndpoint.prefix),
+          ),
+        ],
+      );
+      final slackHands = await handed(
+        proposalOf(Program.replyToOwnConversation, content, reply: toSlack),
+      );
+      final slackReply =
+          slackHands.reply!
+              as GrantedReplyWithPinnedBody; // cast-ok: a Slack endpoint
+      expect(slackReply.to, same(slackEndpoint));
+      expect(
+        [
+          for (final r in slackReply.requests)
+            jsonDecode(r.proposed.body!.text),
+        ],
+        [
+          {'channel': 'C123', 'text': 'done'},
+        ],
+      );
+      expect(slackReply.requests.single.proposed.signIn, hart);
+    });
+
+    test("a model call is handed the allow's own request id and "
+        'settings', () async {
+      final settings = CallGoesAsStartingModel(sonnet, rules: rules);
+      final hands = _Hands();
+      final allow =
+          decide(
+                proposalOf(Program.askTheModel, modelCall),
+                model: GrantModelCall(settings),
+              ).decision
+              as AllowedModelCall; // cast-ok: decided granting
+      await allow.carryOut(hands);
+      expect(hands.call?.request, modelCall.request);
+      expect(hands.settings, same(settings));
+    });
+
+    test('a read, a write and a start carry their own path, file, or '
+        'program and args', () async {
+      expect(
+        (await handed(proposalOf(Program.read, RelativePath('a.dart')))).path,
+        RelativePath('a.dart'),
+      );
+      expect(
+        (await handed(proposalOf(Program.readBytes, RelativePath('a.docx'))))
+            .bytesPath,
+        RelativePath('a.docx'),
+      );
+      final file = (await handed(proposalOf(Program.write, notes))).file!;
+      expect((file.path, file.text), (notes.path, notes.text));
+      final start = await handed(
+        proposalOf(Executable(git), const Args(['log', '-1'])),
+      );
+      expect(start.program, git);
+      expect(start.args?.args, ['log', '-1']);
+    });
+
+    test('a case with no driver on this machine gives null, through its own '
+        'method only', () {
+      final methods = [
+        'readFile',
+        'readFileBytes',
+        'writeFile',
+        'runExecutable',
+        'makeWebRequests',
+        'fetchFromWeb',
+        'askTheModel',
+        'replyToOwnConversation',
+        'replyToOwnConversation',
+      ];
+      final cases = eachCase();
+      expect(cases, hasLength(methods.length));
+      for (final (i, p) in cases.indexed) {
+        final method = methods[i];
+        final allow =
+            decide(p).decision as Allow<Object?>; // cast-ok: decided granting
+        final machine = _NoDrivers();
+        expect(allow.carryOut(machine), isNull, reason: method);
+        expect(machine.reached, [method]);
+      }
+    });
+  });
+
+  group('the entry body', () {
+    final allow = decide(proposalOf(Program.read, RelativePath('a.dart')));
+    final deny = decide(
+      proposalOf(Program.read, RelativePath('a.dart')),
+      read: Refuse(NoRowCovers(rules: rules)),
+    );
+
+    test('after the head comes exactly one line of JSON, beginning `{`', () {
+      for (final d in [allow, deny]) {
+        final rest = utf8.decode(DecisionBody.parse(d.toEntryBody())!.rest);
+        expect(rest, startsWith('{'));
+        expect(rest, endsWith('\n'));
+        expect('\n'.allMatches(rest), hasLength(1));
+        expect(
+          (jsonDecode(
+            rest,
+          ) as Map<String, Object?>).keys, // cast-ok: as written
+          unorderedEquals(['trajectory', 'place', 'decision']),
+        );
+      }
+    });
+
+    test('the JSON line never names the proposal: the parent line does', () {
+      final parsed = DecisionBody.parse(allow.toEntryBody())!;
+      expect(parsed.proposal.hex, allow.proposed.hex);
+      expect(utf8.decode(parsed.rest), isNot(contains(allow.proposed.hex)));
+    });
+
+    test("an allow's head is its pool and valid-until; a deny's has no "
+        'lines', () {
+      final allowHead = DecisionBody.parse(allow.toEntryBody())!.head;
+      expect(
+        switch (allowHead) {
+          AllowHead(:final pool, :final validUntil) => (pool, validUntil),
+          DenyHead() => null,
+        },
+        (filePoolOf(suit), until),
+      );
+      final denyBody = DecisionBody.parse(deny.toEntryBody())!;
+      expect(denyBody.head, same(DenyHead.deny));
+      expect(utf8.decode(denyBody.rest), isNot(contains('pool ')));
+    });
+
+    test('a body is refused unless its head and its line are as written', () {
+      Uint8List withRest(AirlockDecisionOnAction d, List<int> rest) {
+        final parsed = DecisionBody.parse(d.toEntryBody())!;
+        return DecisionBody(
+          parsed.proposal,
+          parsed.head,
+          Uint8List.fromList(rest),
+        ).encode();
+      }
+
+      final line = DecisionBody.parse(allow.toEntryBody())!.rest;
+      final allowJson = decisionJson(allow);
+      final denyJson = decisionJson(deny);
+      for (final (body, said) in [
+        (
+          withRest(allow, [...line, ...utf8.encode('{}\n')]),
+          'decided: not one',
+        ),
+        (withRest(allow, line.sublist(0, line.length - 1)), 'decided: not one'),
+        (withRest(allow, [0xff, 0xfe, 0x0a]), 'decided: not UTF-8'),
+        (withRest(allow, utf8.encode('[1]\n')), 'decided: not a JSON object'),
+        // An allow's case under a deny's head, and the other way round.
+        (rewritten(deny, allowJson), 'decided.decision: unexpected'),
+        (rewritten(allow, denyJson), 'decided.decision: not one case'),
+        (
+          Uint8List.fromList([...allow.toEntryBody().take(64)]),
+          'decided: not a decision entry body',
+        ),
+      ]) {
+        expect(whyNot(body), startsWith(said));
+      }
+    });
+  });
+
+  test("a reply's grant refuses what its endpoint can't send", () {
+    for (final (draws, why) in [
+      // Outside the endpoint's prefix.
+      (
+        () => [
+          ProposedRequest.change(
+            teams,
+            method: ChangingMethod.post,
+            path: WebPath.parse('/v3/conversations/other/activities')!,
+            body: RequestBody(teamsMessageOf('x'), ContentType.json),
+          ),
+        ],
+        'outside the prefix',
+      ),
+      // A GET.
+      (() => [ProposedRequest.get(teams, path: conversation)], 'a GET'),
+      // Nothing drawn.
+      (() => <ProposedRequest>[], 'nothing'),
+    ]) {
+      final reply = decide(
+        proposalOf(
+          Program.replyToOwnConversation,
+          content,
+          reply: UnderWebAddressWithWriter(
+            teamsEndpoint,
+            _DrawsTeamsRequests(draws),
+          ),
+        ),
+      ).decision;
+      expect(
+        switch (reply) {
+          Deny(:final reason) => reason,
+          Allow<Object?>() => null,
+        },
+        isA<GrantDoesNotFit>(),
+        reason: why,
+      );
+    }
+  });
+
+  test('an allow no rule governs writes no by, and reads back as null', () {
+    for (final d in [
+      decide(proposalOf(Program.read, RelativePath('a.dart'))),
+      decide(
+        proposalOf(Program.readBytes, RelativePath('a.docx')),
+        read: const GrantRead(by: null),
+      ),
+    ]) {
+      final json = decisionJson(d);
+      expect(
+        (json.values.single as Map<String, Object?>).keys,
+        isNot(contains('by')),
+      ); // cast-ok: as written
+      expect(switch (throughBody(d).decision) {
+        AllowedRead(:final by) || AllowedReadBytes(:final by) => by,
+        _ => byRow,
+      }, isNull);
+    }
+    final write = decide(proposalOf(Program.write, notes));
+    expect(switch (throughBody(write).decision) {
+      AllowedWrite(:final by) => by,
+      _ => null,
+    }, byRow);
+  });
+}
+
+/// Draws whatever [draws] gives, to test what a Teams grant refuses.
+final class _DrawsTeamsRequests
+    implements WritesReplyRequests<RepliesUnderWebAddress> {
+  _DrawsTeamsRequests(this.draws);
+
+  final List<ProposedRequest> Function() draws;
+
+  @override
+  List<ProposedRequest> draw(
+    RepliesUnderWebAddress to,
+    TrajectoryId trajectory,
+    ReplyContent content,
+  ) => draws();
+
+  @override
+  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
+      const NothingRan('not posted in a test');
+}
+
+/// Keeps what each method is handed.
+final class _Hands implements CarriesOutEachProgram {
+  RelativePath? path;
+  RelativePath? bytesPath;
+  FileText? file;
+  ProgramName? program;
+  Args? args;
+  List<GrantedRequest>? requests;
+  GrantedRequest? fetch;
+  ModelRequestEntryId? call;
+  CallSettingsGranted? settings;
+  GrantedReply? reply;
+
+  static const _done = NothingRan('kept');
+
+  @override
+  Future<Outcome<ReadResult>> readFile(RelativePath path) async {
+    this.path = path;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<BytesReadResult>> readFileBytes(RelativePath path) async {
+    bytesPath = path;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<Wrote>> writeFile(FileText file) async {
+    this.file = file;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<ExecResult>> runExecutable(
+    ProgramName program,
+    Args args,
+  ) async {
+    this.program = program;
+    this.args = args;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<List<WebResponse>>> makeWebRequests(
+    List<GrantedRequest> requests,
+  ) async {
+    this.requests = requests;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<WebResponse>> fetchFromWeb(GrantedRequest fetch) async {
+    this.fetch = fetch;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<ModelReply>> askTheModel(
+    ModelRequestEntryId call,
+    CallSettingsGranted granted,
+  ) async {
+    this.call = call;
+    settings = granted;
+    return _done;
+  }
+
+  @override
+  Future<Outcome<List<PostedMessage>>> replyToOwnConversation(
+    GrantedReply granted,
+  ) async {
+    reply = granted;
+    return _done;
+  }
+}
+
+/// A machine with no driver for anything, which records each method it was
+/// asked through.
+final class _NoDrivers implements CarriesOutEachProgram {
+  final reached = <String>[];
+
+  Null _none(String method) {
+    reached.add(method);
+    return null;
+  }
+
+  @override
+  Future<Outcome<ReadResult>>? readFile(RelativePath path) => _none('readFile');
+
+  @override
+  Future<Outcome<BytesReadResult>>? readFileBytes(RelativePath path) =>
+      _none('readFileBytes');
+
+  @override
+  Future<Outcome<Wrote>>? writeFile(FileText file) => _none('writeFile');
+
+  @override
+  Future<Outcome<ExecResult>>? runExecutable(ProgramName program, Args args) =>
+      _none('runExecutable');
+
+  @override
+  Future<Outcome<List<WebResponse>>>? makeWebRequests(
+    List<GrantedRequest> requests,
+  ) => _none('makeWebRequests');
+
+  @override
+  Future<Outcome<WebResponse>>? fetchFromWeb(GrantedRequest fetch) =>
+      _none('fetchFromWeb');
+
+  @override
+  Future<Outcome<ModelReply>>? askTheModel(
+    ModelRequestEntryId call,
+    CallSettingsGranted granted,
+  ) => _none('askTheModel');
+
+  @override
+  Future<Outcome<List<PostedMessage>>>? replyToOwnConversation(
+    GrantedReply granted,
+  ) => _none('replyToOwnConversation');
+}

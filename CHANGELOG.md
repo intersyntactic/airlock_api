@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.32.0
+
+Breaking, wire included. An allow holds what it was decided for, one case
+per kind of program, and the decision entry is what a driver runs.
+
+- `Decision` is a `Deny` or a sealed `Allow<O>`: `AllowedRead`,
+  `AllowedReadBytes`, `AllowedWrite`, `AllowedStart`, `AllowedWebRequests`,
+  `AllowedFetch`, `AllowedModelCall` and `AllowedReply`. Each has
+  `carryOut(CarriesOutEachProgram)` and `outcomeToJson`. Deleted: every
+  public `Allow` constructor and factory, `withNoWebRequests`, the nullable
+  grant slots, `Program.carriedOutBy`, the public `AirlockDecisionOnAction`
+  constructor and its `reach`. `AirlockDecisionOnAction` is no longer
+  generic: its place is a `PlaceInTrajectory`.
+- Deciding: `ProposalToDecide.read(storedRequest, trajectory)` reads the
+  logbook's stored request (header and body) and names it `ObjectId.of`
+  those bytes. `decided` takes one callback per kind, each returning a
+  ruling with no payload (`GrantRead`, `GrantWrite`, `GrantStart`,
+  `GrantWebRequests`, `GrantFetch`, `GrantModelCall`, `GrantReply`, or
+  `Refuse` with its `reliedOn`), and builds every allow and deny from the
+  proposal's own action and the `TrajectoryOnRecord` (id, suit, and the
+  reply endpoint with its writer).
+- Pools are typed: `DriverPool` is a `FilePool(suit)`, `ProgramPool(suit)`,
+  `WebPool.web` (`web-driver`: web requests, fetches and replies) or
+  `ModelPool`, from a deployment map from sign-in to model pool that
+  `decided` takes as `modelPoolOf`. Each case fixes its kind of pool.
+- Two readers replace `fromEntryBody`: `readForDriverPool(body, pool)`
+  requires the driver's pool and gives `ForThisPool` with the allow, or
+  `NotForThisPool` for a deny or another pool's allow, throwing only for
+  malformed bytes; `readFromHistory(body)`, for the airlock, gives every
+  decision.
+- New denial reasons: `WaitsOn` (an overlapping allow is in flight; propose
+  again later) and the sealed `GrantDoesNotFit` (the rules allowed what
+  can't be bound or sent): `NoModelDriverForSignIn` (the sign-in kept for
+  the record, never in `why`), `RedirectRuleDoesNotFit`,
+  `ReplyDoesNotFitEndpoint` and `NoDriverForReplyEndpoint`, each with fixed
+  `why` text.
+- Blocking: `decided` takes `Blocked`, a set of `StoppedPartwayAt` and
+  `InFlight` entries, one per entry. A partial run gives `MayHaveRunBefore`,
+  then an allow in flight gives `WaitsOn`, each naming the blocking entry's
+  target. `changesOf(Decision)` counts every origin a redirect rule can
+  reach (`ChangesAtAnyOrigin` for any public site). A start also changes
+  `ChangesAnything`, which meets every target both ways, since a program's
+  effects aren't confined. A reply changes nothing to block on.
+- The cost of that: once a program start has stopped partway, it blocks
+  every change on the trajectory except a reply, and a partial write or web
+  change blocks every program start, until a person clears it.
+- A start may be allowed by `AllowedByMakeup`, naming the admission entry.
+- The decision entry's JSON line is `{"trajectory", "place", "decision"}`.
+  An allow's `decision` is one key naming its case; a deny's holds its
+  reach, why and `reliedOn`. Web and fetch write each request with its own
+  redirect rule and row.
+
 ## 0.31.0
 
 Breaking, wire included: on the web_address 0.2 line, with
