@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.33.0
+
+Breaking: is_conversation_vocabulary ^0.6.0, whose types are in this
+package's API, so a package on 0.32.0 can't share a pinned reply endpoint
+or source message id with one on 0.33.0.
+
+- A pinned reply endpoint always has a text field: `PinnedBodyFields`
+  has no `pinningOnly`, and its record without a `textField` is refused.
+  `GrantedReplyWithPinnedBody.of` is null only when there are no pieces.
+- `SourceMessageId.parse` accepts only 1 to 512 printable ASCII
+  characters other than space.
+
 ## 0.32.0
 
 Breaking, wire included. An allow holds what it was decided for, one case
