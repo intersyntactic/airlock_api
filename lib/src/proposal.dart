@@ -195,7 +195,9 @@ T Function(Object? json, String field) _namingField<T>(
   try {
     return fromJson(json);
   } on JsonFieldException catch (e) {
-    throw FormatException('$field.${e.field}: not ${e.wanted}');
+    throw FormatException(
+      '${e.path.isEmpty ? field : '$field.${e.path}'}: not ${e.wanted}',
+    );
   } on FormatException catch (e) {
     throw FormatException('$field: ${e.message}');
   }

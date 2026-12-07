@@ -509,7 +509,9 @@ ModelAndSignIn _settings(JsonObject json, String field) {
   try {
     return ModelAndSignIn.fromJson(json.raw('settings'));
   } on JsonFieldException catch (e) {
-    throw FormatException('$field.settings.${e.field}: not ${e.wanted}');
+    throw FormatException(
+      '$field.settings${e.path.isEmpty ? '' : '.${e.path}'}: not ${e.wanted}',
+    );
   } on FormatException catch (e) {
     throw FormatException('$field.settings: ${e.message}');
   }

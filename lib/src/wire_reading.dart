@@ -394,7 +394,9 @@ T _at<T>(String field, T Function() read) {
   try {
     return read();
   } on JsonFieldException catch (e) {
-    throw FormatException('$field.${e.field}: not ${e.wanted}');
+    throw FormatException(
+      '${e.path.isEmpty ? field : '$field.${e.path}'}: not ${e.wanted}',
+    );
   }
 }
 

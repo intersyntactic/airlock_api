@@ -11,7 +11,7 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
-  checked_json: ^0.5.0
+  checked_json: ^0.6.0
   is_content_id: ^0.2.0
   is_logbook_format: ^0.5.0
   is_conversation_vocabulary: ^0.6.0
@@ -30,3 +30,7 @@ dev_dependencies:
   analyzer: ^14.7.0
   lints: ^6.1.0
   test: ^1.25.0
+
+# Until is_shapes and five vocabularies release on ^0.6.0; removed before release.
+dependency_overrides:
+  checked_json: ^0.6.0
