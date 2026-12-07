@@ -7,7 +7,7 @@ import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:test/test.dart';
 
-final webPool = DriverPoolName.parse('web-driver')!;
+final webDriver = DriverName.parse('web-driver')!;
 final suit3 = Suit.parse('suit-3')!;
 final run = UnitRun.parse('0123456789abcdef0123456789abcdef')!;
 
@@ -36,40 +36,41 @@ void main() {
     expect(UnitRun.fromEnvironment({'INVOCATION_ID': 'not one'}), isNull);
   });
 
-  test("a suit's program and file pools are named once, and the program "
-      'pool reads back to its suit', () {
-    expect(programPoolOf(suit3).name, 'program-driver-suit-3');
-    expect(filePoolOf(suit3).name, 'file-driver-suit-3');
-    expect(suitOfProgramPool(programPoolOf(suit3))?.name, 'suit-3');
-    expect(suitOfProgramPool(webPool), isNull);
-    expect(suitOfProgramPool(filePoolOf(suit3)), isNull);
+  test("a suit's program and file drivers are named once, and the program "
+      'driver reads back to its suit', () {
+    expect(programDriverOf(suit3).name, 'program-driver-suit-3');
+    expect(fileDriverOf(suit3).name, 'file-driver-suit-3');
+    expect(suitOfProgramDriver(programDriverOf(suit3))?.name, 'suit-3');
+    expect(suitOfProgramDriver(webDriver), isNull);
+    expect(suitOfProgramDriver(fileDriverOf(suit3)), isNull);
   });
 
-  test('serving reads back as written, the pool only from its line', () {
-    final plain = DriverPoolServing.fromJson(
-      webPool,
-      throughText(PoolServing.of(webPool, run)!.toJson()),
+  test('serving reads back as written, the driver only from its line', () {
+    final plain = DriverProcessServing.fromJson(
+      webDriver,
+      throughText(OtherDriverProcessServing.of(webDriver, run)!.toJson()),
     );
-    expect(plain, isA<PoolServing>());
-    expect((plain.pool, plain.run), (webPool, run));
+    expect(plain, isA<OtherDriverProcessServing>());
+    expect((plain.driver, plain.run), (webDriver, run));
 
     final git = ProgramName.parse('git')!;
-    final program = DriverPoolServing.fromJson(
-      programPoolOf(suit3),
+    final program = DriverProcessServing.fromJson(
+      programDriverOf(suit3),
       throughText(
-        ProgramPoolServing(
+        ProgramDriverProcessServing(
           suit: suit3,
           run: run,
           installedPrograms: {git},
         ).toJson(),
       ),
     );
-    final served = program as ProgramPoolServing; // cast-ok: written as one
+    final served =
+        program as ProgramDriverProcessServing; // cast-ok: written as one
     expect(served.suit.name, 'suit-3');
     expect(served.installedPrograms, [git]);
-    expect(program.pool, programPoolOf(suit3));
+    expect(program.driver, programDriverOf(suit3));
     expect(
-      ProgramPoolServing(
+      ProgramDriverProcessServing(
         suit: suit3,
         run: run,
         installedPrograms: {git},
@@ -78,24 +79,24 @@ void main() {
     );
   });
 
-  test("a suit's program pool serves only with its installed programs, "
-      'chosen by the pool line alone', () {
-    expect(PoolServing.of(programPoolOf(suit3), run), isNull);
+  test("a suit's program driver serves only with its installed programs, "
+      'chosen by the driver line alone', () {
+    expect(OtherDriverProcessServing.of(programDriverOf(suit3), run), isNull);
     expect(
-      () => DriverPoolServing.fromJson(
-        programPoolOf(suit3),
+      () => DriverProcessServing.fromJson(
+        programDriverOf(suit3),
         JsonObject.of({'run': run.id}),
       ),
       refusedAt('serving'),
     );
-    final none = DriverPoolServing.fromJson(
-      programPoolOf(suit3),
+    final none = DriverProcessServing.fromJson(
+      programDriverOf(suit3),
       JsonObject.of({'run': run.id, 'installedPrograms': <String>[]}),
     );
     expect(
-      (none as ProgramPoolServing).installedPrograms,
+      (none as ProgramDriverProcessServing).installedPrograms,
       isEmpty,
-    ); // cast-ok: a program pool
+    ); // cast-ok: a program driver
   });
 
   test('installed programs are kept once each, sorted and frozen', () {
@@ -103,7 +104,7 @@ void main() {
       for (final n in ['git', 'dart', 'ls']) ProgramName.parse(n)!,
     ];
     final given = {git, dart};
-    final serving = ProgramPoolServing(
+    final serving = ProgramDriverProcessServing(
       suit: suit3,
       run: run,
       installedPrograms: [...given, git],
@@ -117,10 +118,10 @@ void main() {
     expect(serving.toJson()['installedPrograms'], ['dart', 'git']);
   });
 
-  test("serving and stopped are written as is_logbook_format's pool line, "
+  test("serving and stopped are written as is_logbook_format's driver line, "
       'then one line of JSON, and read back the same way', () {
     final git = ProgramName.parse('git')!;
-    final serving = ProgramPoolServing(
+    final serving = ProgramDriverProcessServing(
       suit: suit3,
       run: run,
       installedPrograms: {git},
@@ -128,35 +129,37 @@ void main() {
     final body = serving.toEntryBody();
     expect(
       utf8.decode(body),
-      'pool program-driver-suit-3\n'
+      'driver program-driver-suit-3\n'
       '{"run":"${run.id}","installedPrograms":["git"]}\n',
     );
-    final back = DriverPoolServing.fromEntryBody(
+    final back = DriverProcessServing.fromEntryBody(
       body,
-    ) as ProgramPoolServing; // cast-ok: written as one
+    ) as ProgramDriverProcessServing; // cast-ok: written as one
     expect((back.suit.name, back.run), ('suit-3', run));
 
-    final stopped = DriverPoolStopped(
-      pool: webPool,
+    final stopped = DriverProcessStopped(
+      driver: webDriver,
       run: run,
       result: ServiceResult.parse('success')!,
     );
-    final stoppedBack = DriverPoolStopped.fromEntryBody(stopped.toEntryBody());
-    expect((stoppedBack.pool, stoppedBack.run), (webPool, run));
-    expect(DriverPoolServing.kind, 'driver-pool-serving');
-    expect(DriverPoolStopped.kind, 'driver-pool-stopped');
+    final stoppedBack = DriverProcessStopped.fromEntryBody(
+      stopped.toEntryBody(),
+    );
+    expect((stoppedBack.driver, stoppedBack.run), (webDriver, run));
+    expect(DriverProcessServing.kind, 'driver-process-serving');
+    expect(DriverProcessStopped.kind, 'driver-process-stopped');
 
     for (final (why, bad) in [
-      ('no pool line', '{"run":"${run.id}"}\n'),
-      ('two lines', 'pool web-driver\n{"run":"${run.id}"}\n{}\n'),
-      ('no newline', 'pool web-driver\n{"run":"${run.id}"}'),
+      ('no driver line', '{"run":"${run.id}"}\n'),
+      ('two lines', 'driver web-driver\n{"run":"${run.id}"}\n{}\n'),
+      ('no newline', 'driver web-driver\n{"run":"${run.id}"}'),
       (
-        'programs under a pool no suit has',
-        'pool web-driver\n{"run":"${run.id}","installedPrograms":[]}\n',
+        'programs under a driver no suit has',
+        'driver web-driver\n{"run":"${run.id}","installedPrograms":[]}\n',
       ),
     ]) {
       expect(
-        () => DriverPoolServing.fromEntryBody(
+        () => DriverProcessServing.fromEntryBody(
           Uint8List.fromList(utf8.encode(bad)),
         ),
         throwsFormatException,
@@ -167,8 +170,8 @@ void main() {
 
   test('a body whose JSON line is not JSON is refused, naming the entry', () {
     expect(
-      () => DriverPoolServing.fromEntryBody(
-        Uint8List.fromList(utf8.encode('pool web-driver\n{not json\n')),
+      () => DriverProcessServing.fromEntryBody(
+        Uint8List.fromList(utf8.encode('driver web-driver\n{not json\n')),
       ),
       refusedAt('serving: not a JSON object'),
     );
@@ -176,19 +179,20 @@ void main() {
 
   test('serving is read strictly, naming the part', () {
     expect(
-      () => DriverPoolServing.fromJson(
-        webPool,
-        JsonObject.of({'run': run.id, 'pool': 'web-driver'}),
+      () => DriverProcessServing.fromJson(
+        webDriver,
+        JsonObject.of({'run': run.id, 'driver': 'web-driver'}),
       ),
       refusedAt('serving'),
     );
     expect(
-      () => DriverPoolServing.fromJson(webPool, JsonObject.of({'run': 'x'})),
+      () =>
+          DriverProcessServing.fromJson(webDriver, JsonObject.of({'run': 'x'})),
       refusedAt('serving.run'),
     );
     expect(
-      () => DriverPoolServing.fromJson(
-        webPool,
+      () => DriverProcessServing.fromJson(
+        webDriver,
         JsonObject.of({
           'run': run.id,
           'installedPrograms': ['git'],
@@ -200,17 +204,17 @@ void main() {
 
   test("stopped reads back as written, and a result systemd adds later "
       'still reads', () {
-    final stopped = DriverPoolStopped.fromJson(
-      webPool,
+    final stopped = DriverProcessStopped.fromJson(
+      webDriver,
       throughText(
-        DriverPoolStopped(
-          pool: webPool,
+        DriverProcessStopped(
+          driver: webDriver,
           run: run,
           result: ServiceResult.parse('exit-code')!,
         ).toJson(),
       ),
     );
-    expect((stopped.pool, stopped.run), (webPool, run));
+    expect((stopped.driver, stopped.run), (webDriver, run));
     expect(
       stopped.result,
       const KnownServiceResult(SystemdServiceResult.exitCode),
@@ -222,8 +226,8 @@ void main() {
     expect(ServiceResult.parse('exec-condition')!.wire, 'exec-condition');
     expect(ServiceResult.parse('Exit Code'), isNull);
     expect(
-      () => DriverPoolStopped.fromJson(
-        webPool,
+      () => DriverProcessStopped.fromJson(
+        webDriver,
         JsonObject.of({'run': run.id, 'result': 'Exit Code'}),
       ),
       refusedAt('stopped.result'),

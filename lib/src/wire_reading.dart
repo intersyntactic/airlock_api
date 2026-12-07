@@ -39,7 +39,7 @@ List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
 /// it, which alone say allow or deny. Under a [DenyHead], the reach and
 /// why. Under an [AllowHead], one object whose one key names the case, its
 /// keys required and no others, rebuilt through the same validators it was
-/// decided with, and addressed to the head's pool only when that pool is of
+/// decided with, and addressed to the head's driver only when that driver is of
 /// the case's kind.
 Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
     switch (head) {
@@ -65,10 +65,10 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
     _noNulls(at, json);
     final validUntil = head.validUntil;
     final reliedOn = _reliedOnFromJson(json, at);
-    T poolOf<T extends DriverPool>(T? pool) =>
-        pool ??
+    T driverOf<T extends Driver>(T? driver) =>
+        driver ??
         (throw FormatException(
-          '$at: addressed to ${head.pool}, which is not a pool of its kind',
+          '$at: addressed to ${head.driver}, which is not a driver of its kind',
         ));
     AllowedByRowOrPerson? rowOrPerson(String part) => switch (json.raw(part)) {
       null => null,
@@ -87,19 +87,19 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
           json.raw('path'),
           '$at.path',
         );
-        final pool = poolOf(FilePool.named(head.pool));
+        final driver = driverOf(FileDriver.named(head.driver));
         return key == 'read'
             ? AllowedRead._(
                 path,
                 by: rowOrPerson('by'),
-                pool: pool,
+                driver: driver,
                 validUntil: validUntil,
                 reliedOn: reliedOn,
               )
             : AllowedReadBytes._(
                 path,
                 by: rowOrPerson('by'),
-                pool: pool,
+                driver: driver,
                 validUntil: validUntil,
                 reliedOn: reliedOn,
               );
@@ -108,7 +108,7 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
         return AllowedWrite._(
           _namingField(FileText.fromJson)(json.raw('file'), '$at.file'),
           by: rowOrPerson('by'),
-          pool: poolOf(FilePool.named(head.pool)),
+          driver: driverOf(FileDriver.named(head.driver)),
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
@@ -124,13 +124,13 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
               '$at.by: not a row, the person or the makeup',
             ),
           },
-          pool: poolOf(ProgramPool.named(head.pool)),
+          driver: driverOf(ProgramDriver.named(head.driver)),
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
       case 'makeWebRequests':
         _exactly(at, json, const {'requests', 'reliedOn'});
-        poolOf(WebPool.named(head.pool));
+        driverOf(WebDriver.named(head.driver));
         final asked = [
           for (final (i, r) in json.list('requests').indexed)
             _at('$at.requests[$i]', () {
@@ -160,7 +160,7 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
         );
       case 'fetch':
         _exactly(at, json, const {'request', 'redirects', 'by', 'reliedOn'});
-        poolOf(WebPool.named(head.pool));
+        driverOf(WebDriver.named(head.driver));
         return AllowedFetch._(
           GrantedFetch._of(
                 _webFetchFromJson(json.raw('request'), '$at.request'),
@@ -178,13 +178,13 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
         return AllowedModelCall._(
           ModelRequestEntryId(request: _entryId(json, 'request', at)),
           _callSettingsFromJson(json.raw('granted'), '$at.granted'),
-          pool: poolOf(ModelPool.named(head.pool)),
+          driver: driverOf(ModelDriver.named(head.driver)),
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
       case 'reply':
         _exactly(at, json, const {'granted', 'by', 'reliedOn'});
-        poolOf(WebPool.named(head.pool));
+        driverOf(WebDriver.named(head.driver));
         return AllowedReply._(
           _grantedReplyFromJson(json.object('granted'), '$at.granted'),
           by: switch (_allowedByFromJson(json.raw('by'), '$at.by')) {

@@ -4,7 +4,7 @@ import 'package:is_airlock_api/is_airlock_api.dart'
     show
         AllowHead,
         AllowedByRow,
-        DriverPoolName,
+        DriverName,
         GrantedReplyThroughDriver,
         RuleName,
         TrajectoryId;
@@ -19,10 +19,10 @@ import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 
 final hart = SignIn.parse('hart-bot')!;
 
-/// An allow's address: the pool `web-driver`, takeable until a fixed
+/// An allow's address: the driver `web-driver`, takeable until a fixed
 /// instant.
 final addressed = AllowHead(
-  DriverPoolName.parse('web-driver')!,
+  DriverName.parse('web-driver')!,
   DateTime.utc(2026, 12, 5, 12),
 );
 final rules = fixtureEntryId('a rules version');

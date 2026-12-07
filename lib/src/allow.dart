@@ -37,9 +37,9 @@ final class Deny extends Decision {
 /// holding exactly what runs, built from the proposal it answers. [O] is
 /// what its program gives back.
 ///
-/// Every allow is addressed to one [pool] of drivers until [validUntil]:
-/// the logbook lets only that pool take it, and only before then. Each case
-/// fixes which kind of pool, so an allow can't be addressed to a pool of
+/// Every allow is addressed to one [driver] until [validUntil]: the logbook
+/// lets only that driver take it, and only before then. Each case fixes
+/// which kind of driver, so an allow can't be addressed to a driver of
 /// another kind.
 sealed class Allow<O> extends Decision {
   Allow._(DateTime validUntil, List<EntryId> reliedOn)
@@ -49,8 +49,8 @@ sealed class Allow<O> extends Decision {
       ),
       reliedOn = List.unmodifiable(reliedOn);
 
-  /// The pool of drivers that may take this allow.
-  DriverPool get pool;
+  /// The driver that may take this allow.
+  Driver get driver;
 
   /// The last instant, by the logbook's clock, a take is accepted, in UTC
   /// to the millisecond, as the head writes it.
@@ -60,7 +60,7 @@ sealed class Allow<O> extends Decision {
   final List<EntryId> reliedOn;
 
   /// The head the logbook reads from the decision entry.
-  AllowHead get addressedTo => AllowHead(pool.name, validUntil);
+  AllowHead get addressedTo => AllowHead(driver.name, validUntil);
 
   /// This allow sent through [by]'s method for its program; null when this
   /// machine can't run it. Who may call it, and how often, is the taker's:
@@ -79,7 +79,7 @@ final class AllowedRead extends Allow<ReadResult> {
   AllowedRead._(
     this.path, {
     required this.by,
-    required this.pool,
+    required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
@@ -91,7 +91,7 @@ final class AllowedRead extends Allow<ReadResult> {
   final AllowedByRowOrPerson? by;
 
   @override
-  final FilePool pool;
+  final FileDriver driver;
 
   @override
   Future<Outcome<ReadResult>>? carryOut(CarriesOutEachProgram by) =>
@@ -107,7 +107,7 @@ final class AllowedReadBytes extends Allow<BytesReadResult> {
   AllowedReadBytes._(
     this.path, {
     required this.by,
-    required this.pool,
+    required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
@@ -118,7 +118,7 @@ final class AllowedReadBytes extends Allow<BytesReadResult> {
   final AllowedByRowOrPerson? by;
 
   @override
-  final FilePool pool;
+  final FileDriver driver;
 
   @override
   Future<Outcome<BytesReadResult>>? carryOut(CarriesOutEachProgram by) =>
@@ -134,7 +134,7 @@ final class AllowedWrite extends Allow<Wrote> {
   AllowedWrite._(
     this.file, {
     required this.by,
-    required this.pool,
+    required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
@@ -145,7 +145,7 @@ final class AllowedWrite extends Allow<Wrote> {
   final AllowedByRowOrPerson? by;
 
   @override
-  final FilePool pool;
+  final FileDriver driver;
 
   @override
   Future<Outcome<Wrote>>? carryOut(CarriesOutEachProgram by) =>
@@ -162,7 +162,7 @@ final class AllowedStart extends Allow<ExecResult> {
     this.program,
     this.args, {
     required this.by,
-    required this.pool,
+    required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
@@ -172,7 +172,7 @@ final class AllowedStart extends Allow<ExecResult> {
   final AllowedStartBy by;
 
   @override
-  final ProgramPool pool;
+  final ProgramDriver driver;
 
   @override
   Future<Outcome<ExecResult>>? carryOut(CarriesOutEachProgram by) =>
@@ -195,7 +195,7 @@ final class AllowedWebRequests extends Allow<List<WebResponse>> {
   final GrantedWebRequests granted;
 
   @override
-  WebPool get pool => WebPool.web;
+  WebDriver get driver => WebDriver.web;
 
   @override
   Future<Outcome<List<WebResponse>>>? carryOut(CarriesOutEachProgram by) =>
@@ -217,7 +217,7 @@ final class AllowedFetch extends Allow<WebResponse> {
   final GrantedFetch granted;
 
   @override
-  WebPool get pool => WebPool.web;
+  WebDriver get driver => WebDriver.web;
 
   @override
   Future<Outcome<WebResponse>>? carryOut(CarriesOutEachProgram by) =>
@@ -233,7 +233,7 @@ final class AllowedModelCall extends Allow<ModelReply> {
   AllowedModelCall._(
     this.call,
     this.granted, {
-    required this.pool,
+    required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
@@ -241,9 +241,9 @@ final class AllowedModelCall extends Allow<ModelReply> {
   final ModelRequestEntryId call;
   final CallSettingsGranted granted;
 
-  /// The pool of the model driver [granted]'s sign-in maps to.
+  /// The model driver [granted]'s sign-in maps to.
   @override
-  final ModelPool pool;
+  final ModelDriver driver;
 
   /// What let it through, read from [granted], so the two can't disagree.
   AllowedBy get by => granted.allowedBy;
@@ -277,7 +277,7 @@ final class AllowedReply extends Allow<List<PostedMessage>> {
   final AllowedByRow by;
 
   @override
-  WebPool get pool => WebPool.web;
+  WebDriver get driver => WebDriver.web;
 
   @override
   Future<Outcome<List<PostedMessage>>>? carryOut(CarriesOutEachProgram by) =>

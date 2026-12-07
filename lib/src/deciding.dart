@@ -8,7 +8,7 @@ part of 'action.dart';
 
 /// What the airlock holds about a trajectory, read from its chain, to
 /// decide a proposal on it: its [id]; the [suit] trajectory_runner assigned
-/// it once, which picks its file and program pools; and where its replies
+/// it once, which picks its file and program drivers; and where its replies
 /// go, the endpoint the docking station admitted with the writer for that
 /// endpoint's kind, null when it has none. Each is fixed for the
 /// trajectory's life. Pairing a proposal with its own trajectory's record
@@ -133,7 +133,7 @@ final class ProposalToDecide implements ReadToDecide {
   /// An allow that would change what [blocked] names is a [Deny] instead:
   /// [MayHaveRunBefore] for an action that stopped partway, which needs a
   /// person, and otherwise [WaitsOn] for one still in flight. A model
-  /// call's pool is [modelPoolOf] its settings' sign-in, deployment data;
+  /// call's driver is [modelDriverOf] its settings' sign-in, deployment data;
   /// one no model driver serves is denied with [GrantDoesNotFit], since the
   /// rules allowed what can't be sent. A reply is drawn here, by the
   /// record's writer from this proposal's content, to the record's
@@ -143,7 +143,7 @@ final class ProposalToDecide implements ReadToDecide {
   AirlockDecisionOnAction decided({
     required DateTime validUntil,
     required Blocked blocked,
-    required ModelPool? Function(ModelSignInName signIn) modelPoolOf,
+    required ModelDriver? Function(ModelSignInName signIn) modelDriverOf,
     required ReadRuling Function(Reads reach) onRead,
     required WriteRuling Function(Writes reach) onWrite,
     required StartRuling Function(Starts reach) onStart,
@@ -163,14 +163,14 @@ final class ProposalToDecide implements ReadToDecide {
           ReadsAs.text => AllowedRead._(
             path,
             by: by,
-            pool: FilePool(suit),
+            driver: FileDriver(suit),
             validUntil: validUntil,
             reliedOn: reliedOn,
           ),
           ReadsAs.bytes => AllowedReadBytes._(
             path,
             by: by,
-            pool: FilePool(suit),
+            driver: FileDriver(suit),
             validUntil: validUntil,
             reliedOn: reliedOn,
           ),
@@ -181,7 +181,7 @@ final class ProposalToDecide implements ReadToDecide {
         GrantWrite(:final by, :final reliedOn) => AllowedWrite._(
           file,
           by: by,
-          pool: FilePool(suit),
+          driver: FileDriver(suit),
           validUntil: validUntil,
           reliedOn: reliedOn,
         ),
@@ -192,7 +192,7 @@ final class ProposalToDecide implements ReadToDecide {
           program,
           args,
           by: by,
-          pool: ProgramPool(suit),
+          driver: ProgramDriver(suit),
           validUntil: validUntil,
           reliedOn: reliedOn,
         ),
@@ -232,21 +232,20 @@ final class ProposalToDecide implements ReadToDecide {
       },
       CallsTheModel(:final call) => switch (onModelCall(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantModelCall(:final settings, :final reliedOn) => switch (modelPoolOf(
-          settings.settings.signIn,
-        )) {
-          final pool? => AllowedModelCall._(
-            call,
-            settings,
-            pool: pool,
-            validUntil: validUntil,
-            reliedOn: reliedOn,
-          ),
-          null => deny(
-            NoModelDriverForSignIn(settings.settings.signIn),
-            reliedOn,
-          ),
-        },
+        GrantModelCall(:final settings, :final reliedOn) =>
+          switch (modelDriverOf(settings.settings.signIn)) {
+            final driver? => AllowedModelCall._(
+              call,
+              settings,
+              driver: driver,
+              validUntil: validUntil,
+              reliedOn: reliedOn,
+            ),
+            null => deny(
+              NoModelDriverForSignIn(settings.settings.signIn),
+              reliedOn,
+            ),
+          },
       },
       RepliesToOwnConversation(:final content) => switch (trajectory.reply) {
         null => deny(const RefusedByRules('no reply endpoint'), const []),

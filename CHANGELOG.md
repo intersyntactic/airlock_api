@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.34.0
+
+Breaking, wire included: is_logbook_format ^0.5.0, which calls a pool a
+driver, a pool member a driver unit, and one run of a unit a driver
+process. No old name or line is read, and no alias is kept.
+
+- `DriverPool` is `Driver`, and its cases `FilePool`, `ProgramPool`,
+  `WebPool` and `ModelPool` are `FileDriver`, `ProgramDriver`,
+  `WebDriver` and `ModelDriver`. Every allow's `pool` is `driver`.
+- `programPoolOf`, `filePoolOf` and `modelPoolOf` are `programDriverOf`,
+  `fileDriverOf` and `modelDriverOf`; `suitOfProgramPool` and
+  `suitOfFilePool` are `suitOfProgramDriver` and `suitOfFileDriver`.
+- `DriverPoolServing` is `DriverProcessServing`, with cases
+  `ProgramDriverProcessServing` (was `ProgramPoolServing`) and
+  `OtherDriverProcessServing` (was `PoolServing`). `DriverPoolStopped` is
+  `DriverProcessStopped`. Each one's `pool` is `driver`.
+- `ReadForDriverPool`, `ForThisPool`, `NotForThisPool` and
+  `readForDriverPool` are `ReadForDriver`, `ForThisDriver`,
+  `NotForThisDriver` and `readForDriver`.
+- On the wire, from is_logbook_format: an allow's head line and a serving
+  or stopped entry's first line are `driver <name>`, not `pool <name>`,
+  and those entries' kinds are `driver-process-serving` and
+  `driver-process-stopped`. `UnitRun`, systemd's id for one run, and the
+  driver name `web-driver` are unchanged.
+- is_sign_in_vocabulary ^0.1.4: a refused sign-in or bot pool no longer
+  repeats the refused value in its `FormatException`.
+
 ## 0.33.0
 
 Breaking: is_conversation_vocabulary ^0.6.0, whose types are in this

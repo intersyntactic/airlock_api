@@ -7,7 +7,7 @@ part of 'action.dart';
 /// the action was cut short.
 ///
 /// Made only by [ProposalToDecide.decided], or read back by
-/// [readFromHistory] or [readForDriverPool].
+/// [readFromHistory] or [readForDriver].
 final class AirlockDecisionOnAction {
   const AirlockDecisionOnAction._(
     this.trajectoryId,
@@ -30,7 +30,7 @@ final class AirlockDecisionOnAction {
   /// This decision as the body of its logbook entry:
   ///
   /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
-  ///   then, for an [Allow], its pool and valid-until lines, written only by
+  ///   then, for an [Allow], its driver and valid-until lines, written only by
   ///   is_logbook_format. The head alone says allow or deny;
   /// - one line of JSON: the trajectory, the place, and the decision. An
   ///   allow is one object whose one key names its case, holding exactly
@@ -52,30 +52,30 @@ final class AirlockDecisionOnAction {
   ).encode();
 
   /// [body] read back whole, as the airlock reads its own history: every
-  /// decision, allow or deny, to any pool. Not for a driver, which reads
-  /// with [readForDriverPool]. Throws a [FormatException] naming the part.
+  /// decision, allow or deny, to any driver. Not for a driver, which reads
+  /// with [readForDriver]. Throws a [FormatException] naming the part.
   static AirlockDecisionOnAction readFromHistory(
     Uint8List body, [
     String field = 'decided',
   ]) => _read(body, field);
 
-  /// [body] read by a driver serving [pool], its own configuration:
-  /// [ForThisPool] with the allow when it is addressed to [pool], and
-  /// [NotForThisPool] for a deny or an allow addressed to another pool,
+  /// [body] read by a process serving [driver], its own configuration:
+  /// [ForThisDriver] with the allow when it is addressed to [driver], and
+  /// [NotForThisDriver] for a deny or an allow addressed to another driver,
   /// which the driver skips. Throws a [FormatException] naming the part
   /// only when [body] is malformed.
-  static ReadForDriverPool readForDriverPool(
+  static ReadForDriver readForDriver(
     Uint8List body,
-    DriverPool pool, [
+    Driver driver, [
     String field = 'decided',
   ]) {
     final entry = _read(body, field);
     return switch (entry.decision) {
-      final Allow<Object?> allow when allow.pool == pool => ForThisPool._(
+      final Allow<Object?> allow when allow.driver == driver => ForThisDriver._(
         entry,
         allow,
       ),
-      Allow<Object?>() || Deny() => const NotForThisPool._(),
+      Allow<Object?>() || Deny() => const NotForThisDriver._(),
     };
   }
 
@@ -109,45 +109,45 @@ final class AirlockDecisionOnAction {
   /// One line for a log: allow or deny, the case and where it goes, never a
   /// write's content or a request's body in full.
   String describe() => switch (decision) {
-    AllowedRead(:final path, :final pool) => 'allow read $path to $pool',
-    AllowedReadBytes(:final path, :final pool) =>
-      'allow read bytes $path to $pool',
-    AllowedWrite(:final file, :final pool) =>
-      'allow write ${file.path} (${file.text.length} characters) to $pool',
-    AllowedStart(:final program, :final pool) =>
-      'allow start ${program.value} to $pool',
-    AllowedWebRequests(:final granted, :final pool) =>
+    AllowedRead(:final path, :final driver) => 'allow read $path to $driver',
+    AllowedReadBytes(:final path, :final driver) =>
+      'allow read bytes $path to $driver',
+    AllowedWrite(:final file, :final driver) =>
+      'allow write ${file.path} (${file.text.length} characters) to $driver',
+    AllowedStart(:final program, :final driver) =>
+      'allow start ${program.value} to $driver',
+    AllowedWebRequests(:final granted, :final driver) =>
       'allow ${granted.requests.length} web request(s) to '
           '${{for (final r in granted.requests) r.request.proposed.origin.value}.join(', ')} '
-          'through $pool',
-    AllowedFetch(:final granted, :final pool) =>
-      'allow fetch from ${granted.fetch.origin.value} through $pool',
-    AllowedModelCall(:final call, :final pool) =>
-      'allow model call ${call.request.hex} through $pool',
-    AllowedReply(:final granted, :final pool) =>
-      'allow reply as ${granted.asSignIn.name} through $pool',
+          'through $driver',
+    AllowedFetch(:final granted, :final driver) =>
+      'allow fetch from ${granted.fetch.origin.value} through $driver',
+    AllowedModelCall(:final call, :final driver) =>
+      'allow model call ${call.request.hex} through $driver',
+    AllowedReply(:final granted, :final driver) =>
+      'allow reply as ${granted.asSignIn.name} through $driver',
     Deny(:final reach, :final why) => 'deny ${_reachName(reach)}: $why',
   };
 }
 
-/// What a driver's read of a decision entry came to: [ForThisPool] or
-/// [NotForThisPool].
-sealed class ReadForDriverPool {
-  const ReadForDriverPool();
+/// What a driver's read of a decision entry came to: [ForThisDriver] or
+/// [NotForThisDriver].
+sealed class ReadForDriver {
+  const ReadForDriver();
 }
 
-/// An allow addressed to the driver's own pool: [allow] is [entry]'s
+/// An allow addressed to the reading driver: [allow] is [entry]'s
 /// decision.
-final class ForThisPool extends ReadForDriverPool {
-  const ForThisPool._(this.entry, this.allow);
+final class ForThisDriver extends ReadForDriver {
+  const ForThisDriver._(this.entry, this.allow);
 
   final AirlockDecisionOnAction entry;
   final Allow<Object?> allow;
 }
 
-/// A deny, or an allow addressed to another pool: nothing for this driver.
-final class NotForThisPool extends ReadForDriverPool {
-  const NotForThisPool._();
+/// A deny, or an allow addressed to another driver: nothing for this driver.
+final class NotForThisDriver extends ReadForDriver {
+  const NotForThisDriver._();
 }
 
 /// [reach]'s program, by name, for [AirlockDecisionOnAction.describe].

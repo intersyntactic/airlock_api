@@ -125,48 +125,47 @@ final class UnrecognisedServiceResult extends ServiceResult {
   int get hashCode => wire.hashCode;
 }
 
-/// The driver pool that serves [suit]'s programs: the one pool its
-/// program driver belongs to, as the sender table's `driver:` line names
-/// it. The airlock addresses a program action from the proposal's suit
+/// The driver that serves [suit]'s programs, as the sender table's
+/// `driver:` line names it. The airlock addresses a program action from the proposal's suit
 /// through this, never from an entry a driver wrote.
-DriverPoolName programPoolOf(Suit suit) => DriverPoolName.parse(
-  '$_programPool${suit.name}',
-)!; // a suit's name is a pool name's letters
+DriverName programDriverOf(Suit suit) => DriverName.parse(
+  '$_programDriver${suit.name}',
+)!; // a suit's name is a driver name's letters
 
-/// The suit whose program pool [pool] is, by [programPoolOf] read back;
-/// null when [pool] is no suit's program pool.
-Suit? suitOfProgramPool(DriverPoolName pool) =>
-    pool.name.startsWith(_programPool)
-    ? Suit.parse(pool.name.substring(_programPool.length))
+/// The suit whose program driver [driver] is, by [programDriverOf] read back;
+/// null when [driver] is no suit's program driver.
+Suit? suitOfProgramDriver(DriverName driver) =>
+    driver.name.startsWith(_programDriver)
+    ? Suit.parse(driver.name.substring(_programDriver.length))
     : null;
 
-const _programPool = 'program-driver-';
+const _programDriver = 'program-driver-';
 
-/// The driver pool that serves [suit]'s files, as [programPoolOf] serves
+/// The driver that serves [suit]'s files, as [programDriverOf] serves
 /// its programs.
-DriverPoolName filePoolOf(Suit suit) => DriverPoolName.parse(
-  '$_filePool${suit.name}',
-)!; // a suit's name is a pool name's letters
+DriverName fileDriverOf(Suit suit) => DriverName.parse(
+  '$_fileDriver${suit.name}',
+)!; // a suit's name is a driver name's letters
 
-/// The suit whose file pool [pool] is, by [filePoolOf] read back; null when
-/// [pool] is no suit's file pool.
-Suit? suitOfFilePool(DriverPoolName pool) => pool.name.startsWith(_filePool)
-    ? Suit.parse(pool.name.substring(_filePool.length))
+/// The suit whose file driver [driver] is, by [fileDriverOf] read back; null when
+/// [driver] is no suit's file driver.
+Suit? suitOfFileDriver(DriverName driver) => driver.name.startsWith(_fileDriver)
+    ? Suit.parse(driver.name.substring(_fileDriver.length))
     : null;
 
-const _filePool = 'file-driver-';
+const _fileDriver = 'file-driver-';
 
-/// A pool of drivers an allow is addressed to, by what it serves, so an
-/// allow's case fixes which kind of pool takes it. A pool's name is the OS
+/// A driver an allow is addressed to, by what it serves, so an
+/// allow's case fixes which kind of driver takes it. A driver's name is the OS
 /// user of the driver unit that serves it.
-sealed class DriverPool {
-  const DriverPool();
+sealed class Driver {
+  const Driver();
 
-  /// This pool's name, as an allow's pool line writes it.
-  DriverPoolName get name;
+  /// This driver's name, as an allow's driver line writes it.
+  DriverName get name;
 
   @override
-  bool operator ==(Object other) => other is DriverPool && other.name == name;
+  bool operator ==(Object other) => other is Driver && other.name == name;
 
   @override
   int get hashCode => name.hashCode;
@@ -175,128 +174,128 @@ sealed class DriverPool {
   String toString() => name.name;
 }
 
-/// The pool that serves [suit]'s files: reads and writes.
-final class FilePool extends DriverPool {
-  const FilePool(this.suit);
+/// The driver that serves [suit]'s files: reads and writes.
+final class FileDriver extends Driver {
+  const FileDriver(this.suit);
 
-  /// [name] as a file pool; null unless it is one ([filePoolOf]).
-  static FilePool? named(DriverPoolName name) => switch (suitOfFilePool(name)) {
-    final suit? => FilePool(suit),
+  /// [name] as a file driver; null unless it is one ([fileDriverOf]).
+  static FileDriver? named(DriverName name) => switch (suitOfFileDriver(name)) {
+    final suit? => FileDriver(suit),
     null => null,
   };
 
   final Suit suit;
 
   @override
-  DriverPoolName get name => filePoolOf(suit);
+  DriverName get name => fileDriverOf(suit);
 }
 
-/// The pool that serves [suit]'s programs: starts.
-final class ProgramPool extends DriverPool {
-  const ProgramPool(this.suit);
+/// The driver that serves [suit]'s programs: starts.
+final class ProgramDriver extends Driver {
+  const ProgramDriver(this.suit);
 
-  /// [name] as a program pool; null unless it is one ([programPoolOf]).
-  static ProgramPool? named(DriverPoolName name) =>
-      switch (suitOfProgramPool(name)) {
-        final suit? => ProgramPool(suit),
+  /// [name] as a program driver; null unless it is one ([programDriverOf]).
+  static ProgramDriver? named(DriverName name) =>
+      switch (suitOfProgramDriver(name)) {
+        final suit? => ProgramDriver(suit),
         null => null,
       };
 
   final Suit suit;
 
   @override
-  DriverPoolName get name => programPoolOf(suit);
+  DriverName get name => programDriverOf(suit);
 }
 
-/// The one pool that serves web requests and fetches, for every suit: one
+/// The one driver that serves web requests and fetches, for every suit: one
 /// driver sends both, since a fetch is a GET that keeps its body.
-final class WebPool extends DriverPool {
-  const WebPool._();
+final class WebDriver extends Driver {
+  const WebDriver._();
 
-  static const web = WebPool._();
+  static const web = WebDriver._();
 
-  /// [name] as the web pool; null unless it is its name.
-  static WebPool? named(DriverPoolName name) => name == web.name ? web : null;
+  /// [name] as the web driver; null unless it is its name.
+  static WebDriver? named(DriverName name) => name == web.name ? web : null;
 
   @override
-  DriverPoolName get name => DriverPoolName.parse('web-driver')!; // a name's letters
+  DriverName get name => DriverName.parse('web-driver')!; // a name's letters
 }
 
-/// The pool of the model driver a model call's sign-in maps to, shared
+/// The model driver a model call's sign-in maps to, shared
 /// across suits. Which sign-in maps to which driver is deployment data,
 /// handed to [ProposalToDecide.decided], so its name is not fixed here.
-final class ModelPool extends DriverPool {
-  const ModelPool._(this.name);
+final class ModelDriver extends Driver {
+  const ModelDriver._(this.name);
 
-  /// [name] as a model driver's pool; null when it names a file, program or
-  /// web pool, which no model call is addressed to.
-  static ModelPool? named(DriverPoolName name) =>
-      FilePool.named(name) == null &&
-          ProgramPool.named(name) == null &&
-          WebPool.named(name) == null
-      ? ModelPool._(name)
+  /// [name] as a model driver; null when it names a file, program or
+  /// web driver, which no model call is addressed to.
+  static ModelDriver? named(DriverName name) =>
+      FileDriver.named(name) == null &&
+          ProgramDriver.named(name) == null &&
+          WebDriver.named(name) == null
+      ? ModelDriver._(name)
       : null;
 
   @override
-  final DriverPoolName name;
+  final DriverName name;
 }
 
-/// A run of a driver started serving: written by the driver once its own
-/// start checks pass, then it subscribes. Its pool is serving from this
-/// entry until a [DriverPoolStopped] with the same [run], and a serving
-/// entry with a new run ends any earlier run of that pool left without
-/// one, as after a power loss. The airlock denies at once an action whose
-/// pool has no run serving.
-sealed class DriverPoolServing {
-  const DriverPoolServing();
+/// A driver process, one run of a driver unit, started serving: written by
+/// the process once its own start checks pass, then it subscribes. Its
+/// driver is serving from this entry until a [DriverProcessStopped] with
+/// the same [run], and a serving entry with a new run ends any earlier
+/// process of that driver left without one, as after a power loss. The
+/// airlock denies at once an action whose driver has no process serving.
+sealed class DriverProcessServing {
+  const DriverProcessServing();
 
   /// The kind of its logbook entry, as is_logbook_format names it.
-  static String get kind => Kind.driverPoolServing.name;
+  static String get kind => Kind.driverProcessServing.name;
 
-  /// This serving as its logbook entry's body: is_logbook_format's pool
-  /// line, the only place the pool is written, then one line of [toJson].
-  Uint8List toEntryBody() => _poolHeadedBody(pool, toJson());
+  /// This serving as its logbook entry's body: is_logbook_format's driver
+  /// line, the only place the driver is written, then one line of [toJson].
+  Uint8List toEntryBody() => _driverHeadedBody(driver, toJson());
 
   /// [body] read back as [toEntryBody] wrote it; throws a
-  /// [FormatException] naming the part when it has no pool line, isn't
+  /// [FormatException] naming the part when it has no driver line, isn't
   /// exactly one line of JSON after it, or [fromJson] refuses that JSON.
-  static DriverPoolServing fromEntryBody(
+  static DriverProcessServing fromEntryBody(
     Uint8List body, [
     String field = 'serving',
   ]) {
-    final (pool, json) = _readPoolHeadedBody(body, field);
-    return fromJson(pool, json, field);
+    final (driver, json) = _readDriverHeadedBody(body, field);
+    return fromJson(driver, json, field);
   }
 
-  /// The pool this run serves.
-  DriverPoolName get pool;
+  /// The driver this process serves.
+  DriverName get driver;
 
-  /// This run of the driver's unit.
+  /// This process's run of its driver unit.
   UnitRun get run;
 
-  /// The JSON after the entry's pool line, which is is_logbook_format's and
-  /// the only place the pool is written.
+  /// The JSON after the entry's driver line, which is is_logbook_format's and
+  /// the only place the driver is written.
   JsonObject toJson();
 
-  /// [json], the JSON after an entry's pool line naming [pool], read back
-  /// strictly, its case chosen by [pool] alone: a [ProgramPoolServing],
+  /// [json], the JSON after an entry's driver line naming [driver], read back
+  /// strictly, its case chosen by [driver] alone: a [ProgramDriverProcessServing],
   /// which must list its installed programs (an empty list is the honest
-  /// "none"), when [pool] is a suit's program pool, and [PoolServing]
+  /// "none"), when [driver] is a suit's program driver, and [OtherDriverProcessServing]
   /// otherwise. A key the case does not know, or a part that is not what it
   /// names, throws a [FormatException] naming the part.
-  static DriverPoolServing fromJson(
-    DriverPoolName pool,
+  static DriverProcessServing fromJson(
+    DriverName driver,
     JsonObject json, [
     String field = 'serving',
   ]) => _at(field, () {
     final run = _runFromJson(json, field);
-    final suit = suitOfProgramPool(pool);
+    final suit = suitOfProgramDriver(driver);
     if (suit == null) {
       _exactly(field, json, const {'run'});
-      return PoolServing._(pool, run);
+      return OtherDriverProcessServing._(driver, run);
     }
     _exactly(field, json, const {'run', 'installedPrograms'});
-    return ProgramPoolServing(
+    return ProgramDriverProcessServing(
       suit: suit,
       run: run,
       installedPrograms: [
@@ -310,19 +309,21 @@ sealed class DriverPoolServing {
   });
 }
 
-/// A run of any driver but a suit's program driver: its [pool], as the
-/// unit's configuration names it once for both the driver and its stop
-/// hook.
-final class PoolServing extends DriverPoolServing {
-  const PoolServing._(this.pool, this.run);
+/// A process of any driver but a suit's program driver: its [driver], as
+/// the unit's configuration names it once for both the process and its
+/// stop hook.
+final class OtherDriverProcessServing extends DriverProcessServing {
+  const OtherDriverProcessServing._(this.driver, this.run);
 
-  /// [run] serving [pool]; null when [pool] is a suit's program pool, which
-  /// only a [ProgramPoolServing], with its installed programs, may serve.
-  static PoolServing? of(DriverPoolName pool, UnitRun run) =>
-      suitOfProgramPool(pool) == null ? PoolServing._(pool, run) : null;
+  /// [run] serving [driver]; null when [driver] is a suit's program driver, which
+  /// only a [ProgramDriverProcessServing], with its installed programs, may serve.
+  static OtherDriverProcessServing? of(DriverName driver, UnitRun run) =>
+      suitOfProgramDriver(driver) == null
+      ? OtherDriverProcessServing._(driver, run)
+      : null;
 
   @override
-  final DriverPoolName pool;
+  final DriverName driver;
 
   @override
   final UnitRun run;
@@ -331,15 +332,15 @@ final class PoolServing extends DriverPoolServing {
   JsonObject toJson() => JsonObject.of({'run': run.id});
 }
 
-/// A run of [suit]'s program driver, and the programs its runner has
+/// A process of [suit]'s program driver, and the programs its runner has
 /// installed, which trajectory_runner checks a trajectory's programs against
-/// before it starts. Its pool is [programPoolOf] [suit], written once, in
-/// the entry's pool line, which the logbook accepts only from a member of
-/// that pool, so no driver can serve as another suit's.
-final class ProgramPoolServing extends DriverPoolServing {
+/// before it starts. Its driver is [programDriverOf] [suit], written once, in
+/// the entry's driver line, which the logbook accepts only from a user of
+/// that driver, so no driver can serve as another suit's.
+final class ProgramDriverProcessServing extends DriverProcessServing {
   /// [installedPrograms] kept once each, sorted by name, and frozen, so one
   /// set of programs is always written as the same bytes.
-  ProgramPoolServing({
+  ProgramDriverProcessServing({
     required this.suit,
     required this.run,
     required Iterable<ProgramName> installedPrograms,
@@ -361,7 +362,7 @@ final class ProgramPoolServing extends DriverPoolServing {
   final List<ProgramName> installedPrograms;
 
   @override
-  DriverPoolName get pool => programPoolOf(suit);
+  DriverName get driver => programDriverOf(suit);
 
   @override
   JsonObject toJson() => JsonObject.of({
@@ -370,52 +371,52 @@ final class ProgramPoolServing extends DriverPoolServing {
   });
 }
 
-/// A run of a driver in [pool] stopped: written by the unit's stop hook,
-/// which runs as the driver's user, naming the [run] it ends and how it
-/// ended. It ends only its own run, so one that arrives late cannot end
-/// the run after it, and one for a run the airlock never saw serving, as
-/// when the driver exits before its start checks pass, ends nothing.
-final class DriverPoolStopped {
-  const DriverPoolStopped({
-    required this.pool,
+/// A process of [driver] stopped: written by the unit's stop hook, which
+/// runs as the unit's user, naming the [run] it ends and how it ended. It
+/// ends only its own run, so one that arrives late cannot end the run
+/// after it, and one for a run the airlock never saw serving, as when the
+/// process exits before its start checks pass, ends nothing.
+final class DriverProcessStopped {
+  const DriverProcessStopped({
+    required this.driver,
     required this.run,
     required this.result,
   });
 
   /// The kind of its logbook entry, as is_logbook_format names it.
-  static String get kind => Kind.driverPoolStopped.name;
+  static String get kind => Kind.driverProcessStopped.name;
 
   /// This stop as its logbook entry's body, as
-  /// [DriverPoolServing.toEntryBody] writes one.
-  Uint8List toEntryBody() => _poolHeadedBody(pool, toJson());
+  /// [DriverProcessServing.toEntryBody] writes one.
+  Uint8List toEntryBody() => _driverHeadedBody(driver, toJson());
 
   /// [body] read back as [toEntryBody] wrote it, as
-  /// [DriverPoolServing.fromEntryBody] reads one.
-  static DriverPoolStopped fromEntryBody(
+  /// [DriverProcessServing.fromEntryBody] reads one.
+  static DriverProcessStopped fromEntryBody(
     Uint8List body, [
     String field = 'stopped',
   ]) {
-    final (pool, json) = _readPoolHeadedBody(body, field);
-    return fromJson(pool, json, field);
+    final (driver, json) = _readDriverHeadedBody(body, field);
+    return fromJson(driver, json, field);
   }
 
-  final DriverPoolName pool;
+  final DriverName driver;
   final UnitRun run;
   final ServiceResult result;
 
-  /// The JSON after the entry's pool line.
+  /// The JSON after the entry's driver line.
   JsonObject toJson() => JsonObject.of({'run': run.id, 'result': result.wire});
 
-  /// [json], the JSON after an entry's pool line naming [pool], read back
-  /// strictly, as [DriverPoolServing.fromJson] reads.
-  static DriverPoolStopped fromJson(
-    DriverPoolName pool,
+  /// [json], the JSON after an entry's driver line naming [driver], read back
+  /// strictly, as [DriverProcessServing.fromJson] reads.
+  static DriverProcessStopped fromJson(
+    DriverName driver,
     JsonObject json, [
     String field = 'stopped',
   ]) => _at(field, () {
     _exactly(field, json, const {'run', 'result'});
-    return DriverPoolStopped(
-      pool: pool,
+    return DriverProcessStopped(
+      driver: driver,
       run: _runFromJson(json, field),
       result:
           ServiceResult.parse(json.string('result')) ??
@@ -426,9 +427,9 @@ final class DriverPoolStopped {
   });
 }
 
-/// [json] after [pool]'s line, written by is_logbook_format.
-Uint8List _poolHeadedBody(DriverPoolName pool, JsonObject json) =>
-    DriverPoolHeadedBody(pool, _jsonLine(json)).encode();
+/// [json] after [driver]'s line, written by is_logbook_format.
+Uint8List _driverHeadedBody(DriverName driver, JsonObject json) =>
+    DriverHeadedBody(driver, _jsonLine(json)).encode();
 
 /// [json] as the one line after an entry's head.
 Uint8List _jsonLine(JsonObject json) => utf8.encode('${jsonEncode(json)}\n');
@@ -453,13 +454,13 @@ JsonObject _oneJsonLine(Uint8List rest, String field) {
   }
 }
 
-/// [body]'s pool, read by is_logbook_format, and the one line of JSON after
+/// [body]'s driver, read by is_logbook_format, and the one line of JSON after
 /// it.
-(DriverPoolName, JsonObject) _readPoolHeadedBody(Uint8List body, String field) {
+(DriverName, JsonObject) _readDriverHeadedBody(Uint8List body, String field) {
   final headed =
-      DriverPoolHeadedBody.parse(body) ??
-      (throw FormatException('$field: no pool line'));
-  return (headed.pool, _oneJsonLine(headed.rest, field));
+      DriverHeadedBody.parse(body) ??
+      (throw FormatException('$field: no driver line'));
+  return (headed.driver, _oneJsonLine(headed.rest, field));
 }
 
 UnitRun _runFromJson(JsonObject json, String field) =>
