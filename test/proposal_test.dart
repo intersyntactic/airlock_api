@@ -88,20 +88,42 @@ void main() {
     );
   });
 
-  test('a bad output is refused by the field it was read from', () {
-    String refusal(String json) {
+  test('a bad output is refused by the field it was read from, named once', () {
+    String refusal(Program<Object?, Object> program, String json) {
       try {
-        Program.write.outcomeFromJson(JsonValue.decode(json));
+        program.outcomeFromJson(JsonValue.decode(json));
       } on FormatException catch (e) {
         return e.message;
       }
       return 'read';
     }
 
-    expect(refusal('{"kind":"ran","output":7}'), startsWith('output'));
+    final git = Executable.parse('git')!;
     expect(
-      refusal('{"kind":"stoppedPartway","why":"disk full","done":7}'),
-      startsWith('done'),
+      [
+        refusal(Program.write, '{"kind":"ran","output":7}'),
+        refusal(
+          Program.write,
+          '{"kind":"stoppedPartway","why":"disk full","done":7}',
+        ),
+        refusal(Program.write, '{"kind":"ran","output":{"replaced":7}}'),
+        refusal(
+          Program.write,
+          '{"kind":"stoppedPartway","why":"disk full","done":{"replaced":7}}',
+        ),
+        refusal(
+          git,
+          '{"kind":"ran","output":{"kind":"exited","exitCode":"x",'
+          '"stdout":"","stderr":""}}',
+        ),
+      ],
+      [
+        'output: not a write result',
+        'done: not a write result',
+        'output.replaced: not true or false',
+        'done.replaced: not true or false',
+        'output.exitCode: not an integer',
+      ],
     );
   });
 

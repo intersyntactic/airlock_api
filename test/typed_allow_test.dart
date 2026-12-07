@@ -795,6 +795,78 @@ void main() {
     ); // cast-ok: checked by type
   });
 
+  final postKeepingBytes = ProposedRequest.change(
+    teams,
+    method: ChangingMethod.post,
+    path: conversation,
+    signIn: hart,
+    body: RequestBody(teamsMessageOf('hi'), ContentType.json),
+    keep: BodyToKeep.bytes,
+  );
+
+  test('a keep rule a web request can not pair with is denied as a keep rule '
+      'that does not fit, never an allow', () {
+    final decided = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([postKeepingBytes])!,
+      ),
+      web: GrantWebRequests(
+        ruleFor: (_) =>
+            (rule: const FollowsNoRedirect(), keeps: onlyIds, by: byRow),
+      ),
+    );
+    expect(
+      (decided.decision as Deny).reason,
+      isA<KeepRuleDoesNotFit>(),
+    ); // cast-ok: checked by type
+  });
+
+  test('a recorded allow whose keep rule its request can not pair with is '
+      'refused at its keeps', () {
+    final fetch = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.bytes)),
+    );
+    final fetchCase =
+        decisionJson(fetch)['fetch']!
+            as Map<String, Object?>; // cast-ok: as written
+    expect(
+      whyNot(
+        rewritten(fetch, {
+          'fetch': {...fetchCase, 'keeps': encodeResponseBodyRule(onlyIds)},
+        }),
+      ),
+      'decided.decision.fetch.keeps: can not be granted to its fetch',
+    );
+
+    final web = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([postKeepingBytes])!,
+      ),
+    );
+    final webCase =
+        decisionJson(web)['makeWebRequests']!
+            as Map<String, Object?>; // cast-ok: as written
+    final asked =
+        (webCase['requests']! as List<Object?>).single!
+            as Map<String, Object?>; // cast-ok: as written
+    expect(
+      whyNot(
+        rewritten(web, {
+          'makeWebRequests': {
+            ...webCase,
+            'requests': [
+              {...asked, 'keeps': encodeResponseBodyRule(onlyIds)},
+            ],
+          },
+        }),
+      ),
+      'decided.decision.makeWebRequests.requests[0].keeps: can not be granted '
+      'to its request',
+    );
+  });
+
   test('a keep rule is recorded with its allow and reads back as granted', () {
     final fetch = decide(
       proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),

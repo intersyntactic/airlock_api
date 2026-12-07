@@ -188,15 +188,22 @@ final class _Wire<I, O extends Object> {
 
 /// [fromJson] as a [_Wire] reader: what it throws names the field it read,
 /// as a plain [FormatException], so an [Outcome] reading it as its output
-/// doesn't name the field twice.
+/// doesn't name the field twice. A value that carries its route, such as
+/// an output read from an outcome, is refused on that route, which already
+/// names [field].
 T Function(Object? json, String field) _namingField<T>(
   T Function(Object? json) fromJson,
 ) => (json, field) {
   try {
     return fromJson(json);
   } on JsonFieldException catch (e) {
+    final routed = json is JsonValue && !json.path.isEmpty;
     throw FormatException(
-      '${e.path.isEmpty ? field : '$field.${e.path}'}: not ${e.wanted}',
+      '${routed
+          ? e.path
+          : e.path.isEmpty
+          ? field
+          : '$field.${e.path}'}: not ${e.wanted}',
     );
   } on FormatException catch (e) {
     throw FormatException('$field: ${e.message}');

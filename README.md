@@ -77,12 +77,15 @@ while (result is Action<ExecResult>) {
   no headers, and a body only with its content type. Any key a request
   doesn't carry, a redirect rule named by the tool included, is rejected
   when the proposal is read.
-- An `Allow` for either is made from its reach
-  (`Allow.toMakeWebRequests(reach, ruleFor: ...)`, `Allow.toFetch(reach,
-  rule: ...)`) and holds that reach's own requests, each bound to its
-  redirect rule (is_web_request_vocabulary's `GrantedRequest` and
-  `RedirectRule`: follow none, stay under an address prefix, or one hop to
-  another https site).
+- An `Allow` for either comes from the airlock's ruling, `GrantWebRequests`
+  (a rule for each request) or `GrantFetch`, given to `decided`. It holds
+  that proposal's own requests, each bound to two rules
+  (is_web_request_vocabulary's `GrantedRequest`): a `RedirectRule` (follow
+  none, stay under an address prefix, or one hop to another https site) and
+  a `ResponseBodyRule`, `keeps`, which every ruling must choose: the body
+  as the request's `BodyToKeep` asks (`KeepsWholeBody`), or only the named
+  fields of a JSON body (`KeepsJsonFields`). A keep rule the request's
+  `BodyToKeep` can't pair with is denied as `KeepRuleDoesNotFit`.
 - Carrying either out sends the requests the `Allow` holds, and the
   airlock's driver methods take only `GrantedRequest`s. An `Allow` with no
   grant of that program's kind sends nothing.

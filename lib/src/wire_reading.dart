@@ -142,16 +142,26 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
                 'keeps',
                 'by',
               });
+              final request = decodeProposedRequest(
+                one.raw('request'),
+                '$path.request',
+              );
+              final keeps = decodeResponseBodyRule(
+                one.raw('keeps'),
+                '$path.keeps',
+              );
+              if (!keeps.pairsWith(request.keep)) {
+                throw FormatException(
+                  '$path.keeps: can not be granted to its request',
+                );
+              }
               return (
-                request: decodeProposedRequest(
-                  one.raw('request'),
-                  '$path.request',
-                ),
+                request: request,
                 rule: decodeRedirectRule(
                   one.raw('redirects'),
                   '$path.redirects',
                 ),
-                keeps: decodeResponseBodyRule(one.raw('keeps'), '$path.keeps'),
+                keeps: keeps,
                 by: _rowOrPersonRequired(one.raw('by'), '$path.by'),
               );
             }),
@@ -159,7 +169,8 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
         return AllowedWebRequests._(
           GrantedWebRequests._of(asked) ??
               (throw FormatException(
-                '$at.requests: not changing requests each granted its rule',
+                '$at.requests: not changing requests each granted its '
+                'redirect rule',
               )),
           validUntil: validUntil,
           reliedOn: reliedOn,
@@ -173,11 +184,16 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           'reliedOn',
         });
         driverOf(WebDriver.named(head.driver));
+        final fetch = _webFetchFromJson(json.raw('request'), '$at.request');
+        final keeps = decodeResponseBodyRule(json.raw('keeps'), '$at.keeps');
+        if (!keeps.pairsWith(fetch.keep)) {
+          throw FormatException('$at.keeps: can not be granted to its fetch');
+        }
         return AllowedFetch._(
           GrantedFetch._of(
-                _webFetchFromJson(json.raw('request'), '$at.request'),
+                fetch,
                 decodeRedirectRule(json.raw('redirects'), '$at.redirects'),
-                decodeResponseBodyRule(json.raw('keeps'), '$at.keeps'),
+                keeps,
                 _rowOrPersonRequired(json.raw('by'), '$at.by'),
               ) ??
               (throw FormatException(
