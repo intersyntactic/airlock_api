@@ -11,8 +11,8 @@ import 'package:is_logbook_format/is_logbook_format.dart'
         DecisionBody,
         DecisionHead,
         DenyHead,
-        DriverPoolHeadedBody,
-        DriverPoolName,
+        DriverHeadedBody,
+        DriverName,
         Kind;
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;

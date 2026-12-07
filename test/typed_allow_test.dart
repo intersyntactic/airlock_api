@@ -25,7 +25,7 @@ final PlaceInTrajectory place = ProposedForAnIntent.at(3, 0, 1);
 final until = DateTime.utc(2026, 12, 7, 12);
 final admission = fixtureEntryId('the admission');
 final makeup = AllowedByMakeup(admission: admission);
-final claudeCodeDriver = DriverPoolName.parse('claude-code-driver')!;
+final claudeCodeDriver = DriverName.parse('claude-code-driver')!;
 
 final notes = FileText(RelativePath('notes.txt'), 'the secret text');
 final git = ProgramName.parse('git')!;
@@ -111,9 +111,9 @@ ProposalToDecide proposalOf<I, O>(
 };
 
 /// The model driver for the one sign-in this test deploys one for.
-ModelPool? modelPools(ModelSignInName signIn) =>
+ModelDriver? modelDrivers(ModelSignInName signIn) =>
     signIn.name == 'nick-claude-team'
-    ? ModelPool.named(claudeCodeDriver)
+    ? ModelDriver.named(claudeCodeDriver)
     : null;
 
 /// [proposal] decided with every callback granting, unless given.
@@ -125,11 +125,11 @@ AirlockDecisionOnAction decide(
   WebRequestsRuling? web,
   FetchRuling? fetch,
   ModelCallRuling? model,
-  ModelPool? Function(ModelSignInName signIn)? modelPoolOf,
+  ModelDriver? Function(ModelSignInName signIn)? modelDriverOf,
 }) => proposal.decided(
   validUntil: until,
   blocked: blocked ?? {},
-  modelPoolOf: modelPoolOf ?? modelPools,
+  modelDriverOf: modelDriverOf ?? modelDrivers,
   onRead: (_) => read ?? const GrantRead(by: null),
   onWrite: (_) => GrantWrite(by: byRow),
   onStart: (_) => start ?? GrantStart(by: makeup),
@@ -174,18 +174,18 @@ String? whyNot(Uint8List body) {
 }
 
 /// [d]'s body with its JSON line's `decision` replaced by [decision], and
-/// its head's pool by [pool] when given.
+/// its head's driver by [driver] when given.
 Uint8List rewritten(
   AirlockDecisionOnAction d,
   Object? decision, {
-  DriverPoolName? pool,
+  DriverName? driver,
 }) {
   final parsed = DecisionBody.parse(d.toEntryBody())!;
   final json = jsonDecode(
     utf8.decode(parsed.rest),
   ) as Map<String, Object?>; // cast-ok: a test reads back the object it wrote
-  return DecisionBody(parsed.proposal, switch ((parsed.head, pool)) {
-    (final AllowHead head, final pool?) => AllowHead(pool, head.validUntil),
+  return DecisionBody(parsed.proposal, switch ((parsed.head, driver)) {
+    (final AllowHead head, final driver?) => AllowHead(driver, head.validUntil),
     (final head, _) => head,
   }, utf8.encode('${jsonEncode({...json, 'decision': decision})}\n')).encode();
 }
@@ -249,7 +249,7 @@ final class _Records implements CarriesOutEachProgram {
 
 void main() {
   test('each case is built from its proposal and addressed to its kind of '
-      'pool', () async {
+      'driver', () async {
     final decided = [for (final p in eachCase()) decide(p).decision];
     expect(
       [for (final d in decided) d.runtimeType],
@@ -269,7 +269,7 @@ void main() {
       [
         for (final d in decided)
           switch (d) {
-            final Allow<Object?> allow => allow.addressedTo.pool.name,
+            final Allow<Object?> allow => allow.addressedTo.driver.name,
             Deny() => 'deny',
           },
       ],
@@ -354,42 +354,42 @@ void main() {
     expect([for (final r in web.granted.requests) r.by], [byRow, byRow]);
   });
 
-  test("a driver's read returns only an allow addressed to its own pool; "
-      'a deny or another pool is nothing for it, not a throw', () {
+  test("a driver's read returns only an allow addressed to its own driver; "
+      'a deny or another driver is nothing for it, not a throw', () {
     final write = decide(proposalOf(Program.write, notes));
-    final forFiles = AirlockDecisionOnAction.readForDriverPool(
+    final forFiles = AirlockDecisionOnAction.readForDriver(
       write.toEntryBody(),
-      FilePool(suit),
+      FileDriver(suit),
     );
     expect(
       switch (forFiles) {
-        ForThisPool(:final allow, :final entry) => (
+        ForThisDriver(:final allow, :final entry) => (
           allow.runtimeType,
           entry.proposed,
         ),
-        NotForThisPool() => null,
+        NotForThisDriver() => null,
       },
       (AllowedWrite, write.proposed),
     );
-    for (final pool in <DriverPool>[
-      FilePool(otherSuit),
-      ProgramPool(suit),
-      WebPool.web,
-      ModelPool.named(claudeCodeDriver)!,
+    for (final driver in <Driver>[
+      FileDriver(otherSuit),
+      ProgramDriver(suit),
+      WebDriver.web,
+      ModelDriver.named(claudeCodeDriver)!,
     ]) {
       expect(
-        AirlockDecisionOnAction.readForDriverPool(write.toEntryBody(), pool),
-        isA<NotForThisPool>(),
-        reason: '$pool',
+        AirlockDecisionOnAction.readForDriver(write.toEntryBody(), driver),
+        isA<NotForThisDriver>(),
+        reason: '$driver',
       );
     }
     final model = decide(proposalOf(Program.askTheModel, modelCall));
     expect(
-      AirlockDecisionOnAction.readForDriverPool(
+      AirlockDecisionOnAction.readForDriver(
         model.toEntryBody(),
-        ModelPool.named(claudeCodeDriver)!,
+        ModelDriver.named(claudeCodeDriver)!,
       ),
-      isA<ForThisPool>(),
+      isA<ForThisDriver>(),
     );
     final denied = decide(
       proposalOf(Program.write, notes),
@@ -398,17 +398,17 @@ void main() {
       },
     );
     expect(
-      AirlockDecisionOnAction.readForDriverPool(
+      AirlockDecisionOnAction.readForDriver(
         denied.toEntryBody(),
-        FilePool(suit),
+        FileDriver(suit),
       ),
-      isA<NotForThisPool>(),
+      isA<NotForThisDriver>(),
     );
     // Malformed bytes still throw.
     expect(
-      () => AirlockDecisionOnAction.readForDriverPool(
+      () => AirlockDecisionOnAction.readForDriver(
         Uint8List.fromList(utf8.encode('not a body')),
-        FilePool(suit),
+        FileDriver(suit),
       ),
       throwsFormatException,
     );
@@ -424,21 +424,21 @@ void main() {
     );
     final fetchCase = decisionJson(fetch)['fetch'];
     for (final (body, said) in [
-      // A write under the web pool.
+      // A write under the web driver.
       (
-        rewritten(write, json, pool: WebPool.web.name),
-        'decided.decision.write: addressed to web-driver, which is not a pool '
+        rewritten(write, json, driver: WebDriver.web.name),
+        'decided.decision.write: addressed to web-driver, which is not a driver '
             'of its kind',
       ),
-      // A model call under a suit's file pool.
+      // A model call under a suit's file driver.
       (
         rewritten(
           decide(proposalOf(Program.askTheModel, modelCall)),
           decisionJson(decide(proposalOf(Program.askTheModel, modelCall))),
-          pool: filePoolOf(suit),
+          driver: fileDriverOf(suit),
         ),
         'decided.decision.model: addressed to file-driver-suit-1, which is '
-            'not a pool of its kind',
+            'not a driver of its kind',
       ),
       // A write carrying a fetch's request.
       (
@@ -473,7 +473,7 @@ void main() {
       'driver serves is denied as a grant that does not fit', () {
     final noDriver = decide(
       proposalOf(Program.askTheModel, modelCall),
-      modelPoolOf: (_) => null,
+      modelDriverOf: (_) => null,
     ).decision;
     expect(switch (noDriver) {
       Deny(reason: NoModelDriverForSignIn(:final signIn)) => signIn,
@@ -484,13 +484,13 @@ void main() {
       (noDriver as Deny).why,
       isNot(contains('nick-claude-team')),
     ); // cast-ok: checked above
-    // A file, program or web pool's name is no model driver's pool.
+    // A file, program or web driver's name is no model driver's.
     for (final name in [
-      filePoolOf(suit),
-      programPoolOf(suit),
-      WebPool.web.name,
+      fileDriverOf(suit),
+      programDriverOf(suit),
+      WebDriver.web.name,
     ]) {
-      expect(ModelPool.named(name), isNull, reason: '$name');
+      expect(ModelDriver.named(name), isNull, reason: '$name');
     }
   });
 
@@ -818,17 +818,17 @@ void main() {
     }
   });
 
-  test('a program argument cannot forge a pool line', () {
+  test('a program argument cannot forge a driver line', () {
     final forging = decide(
       proposalOf(
         Executable(git),
-        const Args(['x\npool other-pool\nvalid-until 0\n{"forged": true}']),
+        const Args(['x\ndriver other-driver\nvalid-until 0\n{"forged": true}']),
       ),
     );
     final head =
         DecisionBody.parse(forging.toEntryBody())!.head
             as AllowHead; // cast-ok: decided as an allow
-    expect(head.pool, programPoolOf(suit));
+    expect(head.driver, programDriverOf(suit));
     expect(head.validUntil, until);
   });
 
@@ -1105,19 +1105,19 @@ void main() {
       expect(utf8.decode(parsed.rest), isNot(contains(allow.proposed.hex)));
     });
 
-    test("an allow's head is its pool and valid-until; a deny's has no "
+    test("an allow's head is its driver and valid-until; a deny's has no "
         'lines', () {
       final allowHead = DecisionBody.parse(allow.toEntryBody())!.head;
       expect(
         switch (allowHead) {
-          AllowHead(:final pool, :final validUntil) => (pool, validUntil),
+          AllowHead(:final driver, :final validUntil) => (driver, validUntil),
           DenyHead() => null,
         },
-        (filePoolOf(suit), until),
+        (fileDriverOf(suit), until),
       );
       final denyBody = DecisionBody.parse(deny.toEntryBody())!;
       expect(denyBody.head, same(DenyHead.deny));
-      expect(utf8.decode(denyBody.rest), isNot(contains('pool ')));
+      expect(utf8.decode(denyBody.rest), isNot(contains('driver ')));
     });
 
     test('a body is refused unless its head and its line are as written', () {
