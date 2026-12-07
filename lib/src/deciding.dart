@@ -199,17 +199,21 @@ final class ProposalToDecide implements ReadToDecide {
       },
       MakesWebRequests(:final requests) => switch (onWebRequests(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantWebRequests(:final ruleFor, :final reliedOn) =>
-          switch (GrantedWebRequests._of([
-            for (final request in requests)
-              switch (ruleFor(request)) {
-                (:final rule, :final by) => (
-                  request: request,
-                  rule: rule,
-                  by: by,
-                ),
-              },
-          ])) {
+        GrantWebRequests(:final ruleFor, :final reliedOn) => switch ([
+          for (final request in requests)
+            switch (ruleFor(request)) {
+              (:final rule, :final keeps, :final by) => (
+                request: request,
+                rule: rule,
+                keeps: keeps,
+                by: by,
+              ),
+            },
+        ]) {
+          final asked
+              when !asked.every((a) => a.keeps.pairsWith(a.request.keep)) =>
+            deny(const KeepRuleDoesNotFit(), reliedOn),
+          final asked => switch (GrantedWebRequests._of(asked)) {
             final granted? => AllowedWebRequests._(
               granted,
               validUntil: validUntil,
@@ -217,11 +221,15 @@ final class ProposalToDecide implements ReadToDecide {
             ),
             null => deny(const RedirectRuleDoesNotFit(), reliedOn),
           },
+        },
       },
       FetchesFromWeb(:final fetch) => switch (onFetch(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantFetch(:final rule, :final by, :final reliedOn) =>
-          switch (GrantedFetch._of(fetch, rule, by)) {
+        GrantFetch(:final keeps, :final reliedOn)
+            when !keeps.pairsWith(fetch.keep) =>
+          deny(const KeepRuleDoesNotFit(), reliedOn),
+        GrantFetch(:final rule, :final keeps, :final by, :final reliedOn) =>
+          switch (GrantedFetch._of(fetch, rule, keeps, by)) {
             final granted? => AllowedFetch._(
               granted,
               validUntil: validUntil,
@@ -498,29 +506,32 @@ final class GrantStart implements StartRuling {
   final List<EntryId> reliedOn;
 }
 
-/// Web requests allowed, each request given its redirect rule with the row
-/// or person that granted it, by [ruleFor].
+/// Web requests allowed, each request given its redirect rule, what of its
+/// response body it keeps, and the row or person that granted them, by
+/// [ruleFor].
 final class GrantWebRequests implements WebRequestsRuling {
   const GrantWebRequests({required this.ruleFor, this.reliedOn = const []});
 
-  final ({RedirectRule rule, AllowedByRowOrPerson by}) Function(
-    ProposedRequest request,
-  )
+  final ({RedirectRule rule, ResponseBodyRule keeps, AllowedByRowOrPerson by})
+  Function(ProposedRequest request)
   ruleFor;
 
   @override
   final List<EntryId> reliedOn;
 }
 
-/// A fetch allowed by [by], following [rule].
+/// A fetch allowed by [by], following [rule] and keeping what [keeps] lets
+/// through of its body.
 final class GrantFetch implements FetchRuling {
   const GrantFetch({
     required this.rule,
+    required this.keeps,
     required this.by,
     this.reliedOn = const [],
   });
 
   final RedirectRule rule;
+  final ResponseBodyRule keeps;
   final AllowedByRowOrPerson by;
 
   @override

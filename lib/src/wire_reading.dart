@@ -57,7 +57,7 @@ Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
     };
 
 /// [raw] as the allow [_decisionToJson] wrote under [head].
-Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
+Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
   final (key, value) = _soleCase(raw, field, const {});
   final at = '$field.$key';
   return _at(at, () {
@@ -117,7 +117,7 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
         return AllowedStart._(
           ProgramName.parse(json.string('program')) ??
               (throw FormatException('$at.program: not a program')),
-          _namingField(Args.fromJson)(json.raw('args'), '$at.args'),
+          _namingField(_fromPlain(Args.fromJson))(json.raw('args'), '$at.args'),
           by: switch (_allowedByFromJson(json.raw('by'), '$at.by')) {
             final AllowedStartBy by => by,
             AllowedByStartingModel() => throw FormatException(
@@ -136,7 +136,12 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
             _at('$at.requests[$i]', () {
               final one = _object('$at.requests[$i]', r);
               final path = '$at.requests[$i]';
-              _exactly(path, one, const {'request', 'redirects', 'by'});
+              _exactly(path, one, const {
+                'request',
+                'redirects',
+                'keeps',
+                'by',
+              });
               return (
                 request: decodeProposedRequest(
                   one.raw('request'),
@@ -146,6 +151,7 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
                   one.raw('redirects'),
                   '$path.redirects',
                 ),
+                keeps: decodeResponseBodyRule(one.raw('keeps'), '$path.keeps'),
                 by: _rowOrPersonRequired(one.raw('by'), '$path.by'),
               );
             }),
@@ -159,12 +165,19 @@ Allow<Object?> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'fetch':
-        _exactly(at, json, const {'request', 'redirects', 'by', 'reliedOn'});
+        _exactly(at, json, const {
+          'request',
+          'redirects',
+          'keeps',
+          'by',
+          'reliedOn',
+        });
         driverOf(WebDriver.named(head.driver));
         return AllowedFetch._(
           GrantedFetch._of(
                 _webFetchFromJson(json.raw('request'), '$at.request'),
                 decodeRedirectRule(json.raw('redirects'), '$at.redirects'),
+                decodeResponseBodyRule(json.raw('keeps'), '$at.keeps'),
                 _rowOrPersonRequired(json.raw('by'), '$at.by'),
               ) ??
               (throw FormatException(
@@ -319,12 +332,14 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   const {
     'noRulesEntry',
     'redirectRuleDoesNotFit',
+    'keepRuleDoesNotFit',
     'replyDoesNotFitEndpoint',
     'noDriverForReplyEndpoint',
   },
 )) {
   ('noRulesEntry', _) => const NoRulesEntry(),
   ('redirectRuleDoesNotFit', _) => const RedirectRuleDoesNotFit(),
+  ('keepRuleDoesNotFit', _) => const KeepRuleDoesNotFit(),
   ('replyDoesNotFitEndpoint', _) => const ReplyDoesNotFitEndpoint(),
   ('noDriverForReplyEndpoint', _) => const NoDriverForReplyEndpoint(),
   ('noModelDriverForSignIn', final body) => _at(

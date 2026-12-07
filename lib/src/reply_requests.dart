@@ -133,6 +133,7 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
           keep: request.keep,
         ),
         staysUnder,
+        keeps: const KeepsWholeBody(),
       );
       if (granted == null) return null;
       requests.add(granted);
@@ -202,7 +203,8 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
             keep: BodyToKeep.text,
           ),
           const FollowsNoRedirect(),
-        )!, // FollowsNoRedirect is granted to any request.
+          keeps: const KeepsWholeBody(),
+        )!, // FollowsNoRedirect and KeepsWholeBody are granted to any request.
       );
     }
     return GrantedReplyWithPinnedBody._(

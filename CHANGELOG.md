@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.35.0
+
+Breaking, wire included: checked_json ^0.6.0 and every package below it
+that moved with it (is_shapes ^0.8.0, is_outcome_vocabulary ^0.3.0,
+is_file_request_vocabulary ^0.6.0, is_model_vocabulary ^0.7.0,
+is_program_request_vocabulary ^0.4.0, is_conversation_vocabulary ^0.7.0,
+is_web_request_vocabulary ^0.6.0).
+
+- Nothing is re-exported. Import checked_json, is_shapes,
+  is_logbook_format and is_content_id yourself for `JsonObject`,
+  `JsonFieldException`, `ObjectId`, `AllowHead`, `DriverName`, `ActorId`,
+  `DecidedBy`, `EntryId`, `PersonName`, `RuleName` and `TrajectoryId`.
+- A program's output type is non-null: `Program<I, O extends Object>`,
+  and so `Allow`, `ProgramWithInput` and `ProposesActions.propose`.
+  Every program's output already was.
+- `Program.outcomeFromJson` takes a `JsonValue`: decode the entry with
+  `JsonValue.decode`, which refuses a key named twice. A bad output is
+  refused under the field it was read from, `output` or `done`; a bad
+  `done` used to be refused as `output`. `readOutcomeOfProposedAction`'s
+  `result` is that `JsonValue`, so a refusal names `result.output`.
+- A web grant keeps only what its rule lets through of the response body.
+  `GrantFetch` takes a required `keeps`, and `GrantWebRequests.ruleFor`
+  returns one with each rule: `KeepsWholeBody()` does what every grant did
+  before, and `KeepsJsonFields` keeps only the named fields of a JSON text
+  body. A keep rule that can't pair with what the request keeps is denied
+  as the new `KeepRuleDoesNotFit`. Replies keep the whole body.
+- On the wire: a web-request or fetch allow carries `keeps` beside
+  `redirects`, and is refused without it; a deny can be
+  `keepRuleDoesNotFit`. From is_outcome_vocabulary, a stopped-partway
+  outcome whose finished steps are unknown has no `done`, never a `done`
+  of null. From is_web_address_vocabulary, `RedirectsTo`'s sites are
+  `HttpsOrigin`s.
+
 ## 0.34.0
 
 Breaking, wire included: is_logbook_format ^0.5.0, which calls a pool a
