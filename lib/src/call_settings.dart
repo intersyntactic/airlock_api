@@ -383,7 +383,12 @@ Object? _choiceRefusalToJson(ChoiceRefusal reason) => switch (reason) {
 /// [raw] read back as [_choiceRefusalToJson] wrote it.
 ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
     // wire-ok: reads the case name a recorded refusal's JSON carries
-    switch (_soleCase(raw, field, const {'noRulesEntry'})) {
+    switch (_soleCase(
+      raw,
+      field,
+      const {'noRulesEntry'},
+      const {'chooserIsOnNoList', 'noRowLetsPersonChoose', 'unreadableRules'},
+    )) {
       ('noRulesEntry', _) => const NoRulesEntry(),
       ('chooserIsOnNoList', final body) => _at('$field.chooserIsOnNoList', () {
         final at = '$field.chooserIsOnNoList';
@@ -410,7 +415,7 @@ ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
         _exactly(at, json, const {'entry'});
         return UnreadableRules(entry: _entryId(json, 'entry', at));
       }),
-      (final other, _) => throw FormatException('$field: not a case: $other'),
+      _ => throw FormatException('$field: not a case'),
     };
 
 /// [call] as the logbook holds it: one key naming its case.
@@ -451,7 +456,11 @@ Object? _callSettingsToJson(CallSettingsGranted call) => switch (call) {
 /// [json] read back as [_callSettingsToJson] wrote it. Throws a
 /// [FormatException] naming the part, from [field].
 CallSettingsGranted _callSettingsFromJson(Object? raw, String field) {
-  final (key, value) = _soleCase(raw, field, const {});
+  final (key, value) = _soleCase(raw, field, const {}, const {
+    'startingModel',
+    'choice',
+    'startingModelAfterWithdrawal',
+  });
   final at = '$field.$key';
   return _at(at, () {
     final body = _object(at, value);
@@ -488,7 +497,7 @@ CallSettingsGranted _callSettingsFromJson(Object? raw, String field) {
           rules: _entryId(body, 'rules', at),
         );
       }(),
-      _ => throw FormatException('$field: not a case: $key'),
+      _ => throw FormatException('$field: not a case'),
     };
   });
 }

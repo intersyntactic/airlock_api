@@ -341,7 +341,7 @@ final class ProgramWithInput<I, O extends Object>
     Object? executable,
   }) {
     final p = _parseProgram(program, executable);
-    if (p == null) return NotAProgramWithInput('not a program: $program');
+    if (p == null) return NotAProgramWithInput('not a program');
     try {
       return p._work(input);
     } on FormatException catch (e) {

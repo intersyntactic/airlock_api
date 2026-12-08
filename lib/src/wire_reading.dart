@@ -58,11 +58,26 @@ Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
 
 /// [raw] as the allow [_decisionToJson] wrote under [head].
 Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
-  final (key, value) = _soleCase(raw, field, const {});
+  final (key, value) = _soleCase(raw, field, const {}, const {
+    'read',
+    'readBytes',
+    'write',
+    'start',
+    'makeWebRequests',
+    'fetch',
+    'model',
+    'reply',
+  });
   final at = '$field.$key';
   return _at(at, () {
     final json = _object(at, value);
-    _noNulls(at, json);
+    // Keys are checked before nulls, so a null is only named by a key this
+    // package wrote.
+    void exactly(Set<String> keys) {
+      _exactly(at, json, keys);
+      _noNulls(at, json);
+    }
+
     final validUntil = head.validUntil;
     final reliedOn = _reliedOnFromJson(json, at);
     T driverOf<T extends Driver>(T? driver) =>
@@ -82,7 +97,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
     // wire-ok: the case key a recorded decision's JSON carries, read once here.
     switch (key) {
       case 'read' || 'readBytes':
-        _exactly(at, json, const {'path', 'by', 'reliedOn'});
+        exactly(const {'path', 'by', 'reliedOn'});
         final path = _namingField(RelativePath.fromJson)(
           json.raw('path'),
           '$at.path',
@@ -104,7 +119,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
                 reliedOn: reliedOn,
               );
       case 'write':
-        _exactly(at, json, const {'file', 'by', 'reliedOn'});
+        exactly(const {'file', 'by', 'reliedOn'});
         return AllowedWrite._(
           _namingField(FileText.fromJson)(json.raw('file'), '$at.file'),
           by: rowOrPerson('by'),
@@ -113,7 +128,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'start':
-        _exactly(at, json, const {'program', 'args', 'by', 'reliedOn'});
+        exactly(const {'program', 'args', 'by', 'reliedOn'});
         return AllowedStart._(
           ProgramName.parse(json.string('program')) ??
               (throw FormatException('$at.program: not a program')),
@@ -129,7 +144,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'makeWebRequests':
-        _exactly(at, json, const {'requests', 'reliedOn'});
+        exactly(const {'requests', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         final asked = [
           for (final (i, r) in json.list('requests').indexed)
@@ -176,13 +191,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'fetch':
-        _exactly(at, json, const {
-          'request',
-          'redirects',
-          'keeps',
-          'by',
-          'reliedOn',
-        });
+        exactly(const {'request', 'redirects', 'keeps', 'by', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         final fetch = _webFetchFromJson(json.raw('request'), '$at.request');
         final keeps = decodeResponseBodyRule(json.raw('keeps'), '$at.keeps');
@@ -203,7 +212,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'model':
-        _exactly(at, json, const {'request', 'granted', 'reliedOn'});
+        exactly(const {'request', 'granted', 'reliedOn'});
         return AllowedModelCall._(
           ModelRequestEntryId(request: _entryId(json, 'request', at)),
           _callSettingsFromJson(json.raw('granted'), '$at.granted'),
@@ -212,7 +221,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       case 'reply':
-        _exactly(at, json, const {'granted', 'by', 'reliedOn'});
+        exactly(const {'granted', 'by', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         return AllowedReply._(
           _grantedReplyFromJson(json.object('granted'), '$at.granted'),
@@ -228,7 +237,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           reliedOn: reliedOn,
         );
       default:
-        throw FormatException('$field: not a case: $key');
+        throw FormatException('$field: not a case');
     }
   });
 }
@@ -289,13 +298,19 @@ List<EntryId> _reliedOnFromJson(JsonObject json, String field) => [
         (throw FormatException('$field.reliedOn[$i]: not an entry id')),
 ];
 
-/// The one case [raw] names, a bare word in [words] or an object with
-/// exactly one key, and that key's value; a [FormatException] naming
-/// [field] otherwise.
-(String, Object?) _soleCase(Object? raw, String field, Set<String> words) {
+/// The one case [raw] names, a bare word in [words] or an object whose one
+/// key is in [carrying], and that key's value; a [FormatException] naming
+/// [field] otherwise. The name is checked here, so a path is only ever built
+/// from a case this package wrote, and no refusal repeats what was read.
+(String, Object?) _soleCase(
+  Object? raw,
+  String field,
+  Set<String> words,
+  Set<String> carrying,
+) {
   if (raw is String) {
     if (words.contains(raw)) return (raw, null);
-    throw FormatException('$field: not a case: $raw');
+    throw FormatException('$field: not a case');
   }
   final object = _object(field, raw);
   if (object.keys.length != 1) {
@@ -307,13 +322,19 @@ List<EntryId> _reliedOnFromJson(JsonObject json, String field) => [
   if (words.contains(key)) {
     throw FormatException('$field.$key: carries no value, so is a bare word');
   }
+  if (!carrying.contains(key)) throw FormatException('$field: not a case');
   return (key, object.raw(key));
 }
 
 /// [raw] read back as `_allowedByToJson` wrote it.
 AllowedBy _allowedByFromJson(Object? raw, String field) =>
     // wire-ok: reads the case name a recorded decision's JSON carries
-    switch (_soleCase(raw, field, const {'person'})) {
+    switch (_soleCase(
+      raw,
+      field,
+      const {'person'},
+      const {'row', 'startingModel', 'makeup'},
+    )) {
       ('person', _) => const AllowedByPerson(),
       ('row', final body) => _at('$field.row', () {
         final json = _object('$field.row', body);
@@ -337,7 +358,7 @@ AllowedBy _allowedByFromJson(Object? raw, String field) =>
           admission: _entryId(json, 'admission', '$field.makeup'),
         );
       }),
-      (final other, _) => throw FormatException('$field: not a case: $other'),
+      _ => throw FormatException('$field: not a case'),
     };
 
 /// [raw] read back as `_denialToJson` wrote it.
@@ -351,6 +372,16 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
     'keepRuleDoesNotFit',
     'replyDoesNotFitEndpoint',
     'noDriverForReplyEndpoint',
+  },
+  const {
+    'noModelDriverForSignIn',
+    'noRowCovers',
+    'grantWithdrawn',
+    'unreadableRules',
+    'mayHaveRunBefore',
+    'waitsOn',
+    'refusedByRules',
+    'refusedByPerson',
   },
 )) {
   ('noRulesEntry', _) => const NoRulesEntry(),
@@ -415,7 +446,7 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
     '$field: its words are not a string',
   ),
-  (final other, _) => throw FormatException('$field: not a case: $other'),
+  _ => throw FormatException('$field: not a case'),
 };
 
 /// What [read] reads from an object at [field], a field of the wrong shape
@@ -448,14 +479,19 @@ void _noNulls(String field, JsonObject json) {
 void _exactly(String field, JsonObject json, Set<String> keys) {
   final unexpected = json.keys.where((k) => !keys.contains(k));
   if (unexpected.isNotEmpty) {
-    throw FormatException('$field: unexpected $unexpected');
+    throw FormatException('$field: carries a key not expected here');
   }
 }
 
 /// [raw] read back as `_whatAnActionChangesToJson` wrote it.
 WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
     // wire-ok: reads the case name a recorded decision's JSON carries
-    switch (_soleCase(raw, field, const {'anyOrigin', 'anything'})) {
+    switch (_soleCase(
+      raw,
+      field,
+      const {'anyOrigin', 'anything'},
+      const {'origin', 'program', 'file'},
+    )) {
       ('anyOrigin', _) => const ChangesAtAnyOrigin(),
       ('anything', _) => const ChangesAnything(),
       ('origin', final value) => ChangesAtOrigin(
@@ -469,5 +505,5 @@ WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
       ('file', final value) => ChangesFileAt(
         _namingField(RelativePath.fromJson)(value, '$field.file'),
       ),
-      (final other, _) => throw FormatException('$field: not a case: $other'),
+      _ => throw FormatException('$field: not a case'),
     };

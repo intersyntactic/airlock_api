@@ -54,7 +54,7 @@ void main() {
       ('chooser', 'no colon', 'allowedChoice.chooser: not an actor'),
       ('row', '', 'allowedChoice.row: not a rule name'),
       ('settings', {'model': 'claude-opus-5-5'}, 'allowedChoice.settings'),
-      ('extra', 1, 'allowedChoice: unexpected'),
+      ('extra', 1, 'allowedChoice: carries a key not expected here'),
     ]) {
       expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
     }
@@ -111,7 +111,7 @@ void main() {
       ('rules', null, 'withdrewChoice.rules'),
       ('trajectory', '', 'withdrewChoice.trajectory: not a trajectory'),
       ('settings', {'model': 'claude-opus-5-5'}, 'withdrewChoice.settings'),
-      ('extra', 1, 'withdrewChoice: unexpected'),
+      ('extra', 1, 'withdrewChoice: carries a key not expected here'),
     ]) {
       expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
     }
@@ -163,11 +163,21 @@ void main() {
         {
           'chooserIsOnNoList': {'rules': rules.hex, 'extra': 1},
         },
-        'refusedChoice.reason.chooserIsOnNoList: unexpected',
+        'refusedChoice.reason.chooserIsOnNoList: carries a key not expected here',
       ),
-      ('extra', 1, 'refusedChoice: unexpected'),
+      ('extra', 1, 'refusedChoice: carries a key not expected here'),
+      // What was read is never quoted back.
+      ('reason', 'marker-SENTINEL', 'refusedChoice.reason: not a case'),
+      (
+        'reason',
+        {'marker-SENTINEL': <String, Object?>{}},
+        'refusedChoice.reason: not a case',
+      ),
+      ('marker-SENTINEL', 1, 'refusedChoice: carries a key not expected here'),
     ]) {
-      expect(whyNot(key, value), startsWith(said), reason: '$key: $value');
+      final why = whyNot(key, value);
+      expect(why, startsWith(said), reason: '$key: $value');
+      expect(why, isNot(contains('SENTINEL')), reason: '$key: $value');
     }
   });
 }

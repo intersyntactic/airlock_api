@@ -200,7 +200,7 @@ void main() {
           'installedPrograms': ['git'],
         }),
       ),
-      refusedAt('serving: unexpected (installedPrograms)'),
+      refusedAt('serving: carries a key not expected here'),
     );
   });
 

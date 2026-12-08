@@ -458,7 +458,7 @@ void main() {
         rewritten(write, {
           'write': {...writeCase, 'request': fetchCase},
         }),
-        'decided.decision.write: unexpected',
+        'decided.decision.write: carries a key not expected here',
       ),
       // Two cases in one decision.
       (
@@ -982,8 +982,8 @@ void main() {
         decisionJson(read)['read']!
             as Map<String, Object?>; // cast-ok: as written
     for (final (decision, said) in [
-      ({'remove': readCase}, 'decided.decision: not a case: remove'),
-      ('read', 'decided.decision: not a case: read'),
+      ({'remove': readCase}, 'decided.decision: not a case'),
+      ('read', 'decided.decision: not a case'),
       (
         {
           'read': {...readCase, 'path': 42},
@@ -1018,6 +1018,104 @@ void main() {
       ),
     ]) {
       expect(whyNot(rewritten(read, decision)), startsWith(said));
+    }
+  });
+
+  test('a malformed decision is refused without quoting what it read', () {
+    const marker = 'marker-SENTINEL';
+    final read = decide(proposalOf(Program.read, RelativePath('a.dart')));
+    final readCase =
+        decisionJson(read)['read']!
+            as Map<String, Object?>; // cast-ok: as written
+    final deny = decide(
+      proposalOf(Program.read, RelativePath('a.dart')),
+      read: Refuse(NoRowCovers(rules: rules)),
+    );
+    final denyJson = decisionJson(deny);
+    final reach =
+        denyJson['reach']! as Map<String, Object?>; // cast-ok: as written
+    final model = decide(proposalOf(Program.askTheModel, modelCall));
+    final modelCase =
+        decisionJson(model)['model']!
+            as Map<String, Object?>; // cast-ok: as written
+    final refusals = [
+      for (final (d, decision) in [
+        // An allow's case tag, as an object and as a bare word.
+        (read, {marker: readCase}),
+        (read, marker),
+        // A key no case has, holding a value and holding null.
+        (
+          read,
+          {
+            'read': {...readCase, marker: 1},
+          },
+        ),
+        (
+          read,
+          {
+            'read': {...readCase, marker: null},
+          },
+        ),
+        // A case under an allow's `by`, a deny's `why` and its `target`.
+        (
+          read,
+          {
+            'read': {
+              ...readCase,
+              'by': {marker: <String, Object?>{}},
+            },
+          },
+        ),
+        (
+          deny,
+          {
+            ...denyJson,
+            'why': {marker: <String, Object?>{}},
+          },
+        ),
+        (
+          deny,
+          {
+            ...denyJson,
+            'why': {
+              'mayHaveRunBefore': {'target': marker, 'previous': rules.hex},
+            },
+          },
+        ),
+        // A model call's granted settings.
+        (
+          model,
+          {
+            'model': {
+              ...modelCase,
+              'granted': {marker: <String, Object?>{}},
+            },
+          },
+        ),
+        // A program name in a deny's reach.
+        (
+          deny,
+          {
+            ...denyJson,
+            'reach': {...reach, 'program': marker},
+          },
+        ),
+      ])
+        whyNot(rewritten(d, decision)),
+    ];
+    expect(refusals, [
+      'decided.decision: not a case',
+      'decided.decision: not a case',
+      'decided.decision.read: carries a key not expected here',
+      'decided.decision.read: carries a key not expected here',
+      'decided.decision.read.by: not a case',
+      'decided.decision.why: not a case',
+      'decided.decision.why.mayHaveRunBefore.target: not a case',
+      'decided.decision.model.granted: not a case',
+      'decided.decision.reach.program: not a program',
+    ]);
+    for (final why in refusals) {
+      expect(why, isNot(contains('SENTINEL')));
     }
   });
 
@@ -1285,7 +1383,10 @@ void main() {
         (withRest(allow, [0xff, 0xfe, 0x0a]), 'decided: not UTF-8'),
         (withRest(allow, utf8.encode('[1]\n')), 'decided: not a JSON object'),
         // An allow's case under a deny's head, and the other way round.
-        (rewritten(deny, allowJson), 'decided.decision: unexpected'),
+        (
+          rewritten(deny, allowJson),
+          'decided.decision: carries a key not expected here',
+        ),
         (rewritten(allow, denyJson), 'decided.decision: not one case'),
         (
           Uint8List.fromList([...allow.toEntryBody().take(64)]),
