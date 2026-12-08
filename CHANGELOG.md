@@ -19,10 +19,17 @@ already do. The wire is unchanged.
   without naming it, as is_web_request_vocabulary words it:
   `input: unexpected (headers)` is now
   `input: carries a key not expected here`.
-- An allow's keys are checked before its nulls, so an unexpected key
-  holding null is refused as unexpected rather than as
+- A null is looked for only under the keys a case has, so an unexpected
+  key holding null is refused as unexpected rather than as
   `<field>.<key>: null`. A null under a key the case has still reads
   `<field>.<key>: null`.
+- An allow under a driver of the wrong kind is
+  `<field>: addressed to a driver not of its kind`, without the driver's
+  name: `decided.decision.write: addressed to web-driver, which is not a
+  driver of its kind` is now
+  `decided.decision.write: addressed to a driver not of its kind`.
+- An allow's `reliedOn` is read after its keys are checked, so an
+  unexpected key is refused before a bad entry id beside it.
 
 ## 0.36.0
 

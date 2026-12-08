@@ -45,8 +45,9 @@ Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
     switch (head) {
       DenyHead() => _at(field, () {
         final json = _object(field, raw);
-        _exactly(field, json, const {'reach', 'why', 'reliedOn'});
-        _noNulls(field, json);
+        const keys = {'reach', 'why', 'reliedOn'};
+        _exactly(field, json, keys);
+        _noNulls(field, json, keys);
         return Deny._(
           _reachFromJson(json.object('reach'), '$field.reach'),
           _denialFromJson(json.raw('why'), '$field.why'),
@@ -62,20 +63,17 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
   final at = '$field.${kind.name}';
   return _at(at, () {
     final json = _object(at, value);
-    // Keys are checked before nulls, so a null is only named by a key this
-    // package wrote.
     void exactly(Set<String> keys) {
       _exactly(at, json, keys);
-      _noNulls(at, json);
+      _noNulls(at, json, keys);
     }
 
     final validUntil = head.validUntil;
-    final reliedOn = _reliedOnFromJson(json, at);
+    // Read on first use, inside a case, after its keys are checked.
+    late final reliedOn = _reliedOnFromJson(json, at);
     T driverOf<T extends Driver>(T? driver) =>
         driver ??
-        (throw FormatException(
-          '$at: addressed to ${head.driver}, which is not a driver of its kind',
-        ));
+        (throw FormatException('$at: addressed to a driver not of its kind'));
     AllowedByRowOrPerson? rowOrPerson(String part) => switch (json.raw(part)) {
       null => null,
       final by => switch (_allowedByFromJson(by, '$at.$part')) {
@@ -498,11 +496,14 @@ T _at<T>(String field, T Function() read) {
 JsonObject _object(String field, Object? json) =>
     JsonObject.parse(json) ?? (throw FormatException('$field: not an object'));
 
-/// Throws when a key of [json] is written as null: a reader can't tell it
-/// from an absent key, so the writer never writes one.
-void _noNulls(String field, JsonObject json) {
-  for (final key in json.keys) {
-    if (json.raw(key) == null) throw FormatException('$field.$key: null');
+/// Throws when one of [keys] is written as null in [json]: a reader can't
+/// tell it from an absent key, so the writer never writes one. Only [keys]
+/// are looked at, so a refusal only ever names a key this package wrote.
+void _noNulls(String field, JsonObject json, Set<String> keys) {
+  for (final key in keys) {
+    if (json.has(key) && json.raw(key) == null) {
+      throw FormatException('$field.$key: null');
+    }
   }
 }
 

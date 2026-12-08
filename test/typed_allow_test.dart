@@ -440,8 +440,7 @@ void main() {
       // A write under the web driver.
       (
         rewritten(write, json, driver: WebDriver.web.name),
-        'decided.decision.write: addressed to web-driver, which is not a driver '
-            'of its kind',
+        'decided.decision.write: addressed to a driver not of its kind',
       ),
       // A model call under a suit's file driver.
       (
@@ -450,8 +449,7 @@ void main() {
           decisionJson(decide(proposalOf(Program.askTheModel, modelCall))),
           driver: fileDriverOf(suit),
         ),
-        'decided.decision.model: addressed to file-driver-suit-1, which is '
-            'not a driver of its kind',
+        'decided.decision.model: addressed to a driver not of its kind',
       ),
       // A write carrying a fetch's request.
       (
