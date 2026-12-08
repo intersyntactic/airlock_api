@@ -1040,8 +1040,10 @@ void main() {
             as Map<String, Object?>; // cast-ok: as written
     final refusals = [
       for (final (d, decision) in [
-        // An allow's case tag, as an object and as a bare word.
+        // An allow's case tag, as an object, as one holding no object,
+        // and as a bare word.
         (read, {marker: readCase}),
+        (read, {marker: 1}),
         (read, marker),
         // A key no case has, holding a value and holding null.
         (
@@ -1092,6 +1094,15 @@ void main() {
             },
           },
         ),
+        (
+          model,
+          {
+            'model': {
+              ...modelCase,
+              'granted': {marker: 1},
+            },
+          },
+        ),
         // A program name in a deny's reach.
         (
           deny,
@@ -1106,11 +1117,13 @@ void main() {
     expect(refusals, [
       'decided.decision: not a case',
       'decided.decision: not a case',
+      'decided.decision: not a case',
       'decided.decision.read: carries a key not expected here',
       'decided.decision.read: carries a key not expected here',
       'decided.decision.read.by: not a case',
       'decided.decision.why: not a case',
       'decided.decision.why.mayHaveRunBefore.target: not a case',
+      'decided.decision.model.granted: not a case',
       'decided.decision.model.granted: not a case',
       'decided.decision.reach.program: not a program',
     ]);
