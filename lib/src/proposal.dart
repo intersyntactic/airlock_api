@@ -169,7 +169,7 @@ final class ProposedForAnIntent extends PlaceInTrajectory {
 /// [ActionProposedByAgentLoop] and its result, by each action vocabulary's codecs. A
 /// decoder throws a [FormatException] naming the field, as a dotted path
 /// from [field].
-final class _Wire<I, O> {
+final class _Wire<I, O extends Object> {
   const _Wire(
     this.program, {
     required this.inputToJson,
@@ -188,18 +188,32 @@ final class _Wire<I, O> {
 
 /// [fromJson] as a [_Wire] reader: what it throws names the field it read,
 /// as a plain [FormatException], so an [Outcome] reading it as its output
-/// doesn't name the field twice.
+/// doesn't name the field twice. A value that carries its route, such as
+/// an output read from an outcome, is refused on that route, which already
+/// names [field].
 T Function(Object? json, String field) _namingField<T>(
   T Function(Object? json) fromJson,
 ) => (json, field) {
   try {
     return fromJson(json);
   } on JsonFieldException catch (e) {
-    throw FormatException('$field.${e.field}: not ${e.wanted}');
+    final routed = json is JsonValue && !json.path.isEmpty;
+    throw FormatException(
+      '${routed
+          ? e.path
+          : e.path.isEmpty
+          ? field
+          : '$field.${e.path}'}: not ${e.wanted}',
+    );
   } on FormatException catch (e) {
     throw FormatException('$field: ${e.message}');
   }
 };
+
+/// [fromJson], which reads a [JsonValue], as a reader of a plain decoded
+/// value; one that is not JSON is a [JsonFieldException] at its root.
+T Function(Object? json) _fromPlain<T>(T Function(JsonValue json) fromJson) =>
+    (json) => fromJson(JsonValue.parse(json));
 
 Object? _webFetchToJson(WebFetch fetch) => {
   'origin': encodeOrigin(fetch.origin),
@@ -271,7 +285,7 @@ final class ActionProposedByAgentLoop implements Received {
     )) {
       case NotAProgramWithInput(:final why):
         return Rejected(why);
-      case final ProgramWithInput<Object?, Object?> work:
+      case final ProgramWithInput<Object?, Object> work:
         if (place == null) return const Rejected('not a place');
         return ActionProposedByAgentLoop._(place, work);
     }
@@ -282,7 +296,7 @@ final class ActionProposedByAgentLoop implements Received {
 
   /// The program this proposes, as a type: a reader tells a model call from
   /// a web request by it, as `program: AskTheModel()` in a pattern.
-  Program<Object?, Object?> get program => _work.program;
+  Program<Object?, Object> get program => _work.program;
 
   /// What this proposes to do, which its input says in full: for a
   /// [MakesWebRequests], the exact requests the decision will hold.
@@ -290,10 +304,11 @@ final class ActionProposedByAgentLoop implements Received {
 
   /// [f] given the program and its input, each with its own type: how the
   /// airlock carries out what was proposed without a cast.
-  T open<T>(T Function<I, O>(Program<I, O> program, I input) f) =>
-      _work.open(f);
+  T open<T>(
+    T Function<I, O extends Object>(Program<I, O> program, I input) f,
+  ) => _work.open(f);
 
-  final ProgramWithInput<Object?, Object?> _work;
+  final ProgramWithInput<Object?, Object> _work;
 }
 
 /// What reading a program and its input came to: a [ProgramWithInput], or
@@ -305,7 +320,8 @@ sealed class ReadOfProgramWithInput {}
 ///
 /// Read by [read], the check the airlock makes of every proposal, so an
 /// agent loop can make it first, on what it built, before writing anything.
-final class ProgramWithInput<I, O> implements ReadOfProgramWithInput {
+final class ProgramWithInput<I, O extends Object>
+    implements ReadOfProgramWithInput {
   ProgramWithInput._(this.program, this.input);
 
   /// The program [program] names, with [executable] the program's name
@@ -338,8 +354,9 @@ final class ProgramWithInput<I, O> implements ReadOfProgramWithInput {
       program.proposal(input, at: at);
 
   /// [f] given the program and its input, each with its own type.
-  T open<T>(T Function<I2, O2>(Program<I2, O2> program, I2 input) f) =>
-      f<I, O>(program, input);
+  T open<T>(
+    T Function<I2, O2 extends Object>(Program<I2, O2> program, I2 input) f,
+  ) => f<I, O>(program, input);
 }
 
 /// A program and input that are not a [ProgramWithInput], because [why]:
@@ -352,7 +369,7 @@ final class NotAProgramWithInput implements ReadOfProgramWithInput {
 
 /// The program [name] names, or null when none does, with [executable] the
 /// program's name when it is `start`.
-Program<Object?, Object?>? _parseProgram(String name, Object? executable) =>
+Program<Object?, Object>? _parseProgram(String name, Object? executable) =>
     switch ((name, executable)) {
       ('read', null) => Program.read,
       ('read-bytes', null) => Program.readBytes,
@@ -406,7 +423,9 @@ Object? proposalRejectedToJson(EntryId proposed, String why) =>
 /// body: the proposal it answers and its result, which only the program
 /// that was proposed can read further. Null when [body] is not exactly one,
 /// as when the airlock kept the result of an action no loop proposed.
-({EntryId proposed, Object? result})? readOutcomeOfProposedAction(String body) {
+({EntryId proposed, JsonValue result})? readOutcomeOfProposedAction(
+  String body,
+) {
   final JsonObject json;
   try {
     json = JsonObject.decode(body);
@@ -416,7 +435,7 @@ Object? proposalRejectedToJson(EntryId proposed, String why) =>
   if (json.keys.length != 2 || !json.has('result')) return null;
   return switch (json.raw('proposed')) {
     final String hex => switch (EntryId.parse(hex)) {
-      final proposed? => (proposed: proposed, result: json.raw('result')),
+      final proposed? => (proposed: proposed, result: json.value('result')),
       null => null,
     },
     _ => null,

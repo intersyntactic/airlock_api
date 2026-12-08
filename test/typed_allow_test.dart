@@ -2,15 +2,17 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
 import 'package:is_logbook_format/is_logbook_format.dart'
-    show DecisionBody, DenyHead;
+    show AllowHead, DecisionBody, DenyHead, DriverName;
 import 'package:is_model_vocabulary/is_model_vocabulary.dart';
 import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_pool_user_vocabulary/is_pool_user_vocabulary.dart' show Suit;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
+import 'package:is_shapes/is_shapes.dart';
 import 'package:is_shapes/testing.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
@@ -91,12 +93,15 @@ final toTeams = UnderWebAddressWithWriter(teamsEndpoint, _TeamsWriter());
 final toSlack = PinnedBodyWithWriter(slackEndpoint, _SlackWriter());
 
 /// [program] on [input] as the logbook stores the proposal.
-Uint8List stored<I, O>(Program<I, O> program, I input) => utf8.encode(
+Uint8List stored<I, O extends Object>(
+  Program<I, O> program,
+  I input,
+) => utf8.encode(
   '${ActionProposedByAgentLoop.kind}\n-\n${program.proposal(input, at: place)}',
 );
 
 /// [program] on [input] read as a proposal on this test's trajectory.
-ProposalToDecide proposalOf<I, O>(
+ProposalToDecide proposalOf<I, O extends Object>(
   Program<I, O> program,
   I input, {
   ReplyEndpointWithWriter? reply,
@@ -136,11 +141,19 @@ AirlockDecisionOnAction decide(
   onWebRequests: (_) =>
       web ??
       GrantWebRequests(
-        ruleFor: (_) => (rule: const FollowsNoRedirect(), by: byRow),
+        ruleFor: (_) => (
+          rule: const FollowsNoRedirect(),
+          keeps: const KeepsWholeBody(),
+          by: byRow,
+        ),
       ),
   onFetch: (_) =>
       fetch ??
-      const GrantFetch(rule: FollowsNoRedirect(), by: AllowedByPerson()),
+      const GrantFetch(
+        rule: FollowsNoRedirect(),
+        keeps: KeepsWholeBody(),
+        by: AllowedByPerson(),
+      ),
   onModelCall: (_) =>
       model ?? GrantModelCall(CallGoesAsStartingModel(sonnet, rules: rules)),
   onReply: (_) => GrantReply(signIn: hart, by: byRow),
@@ -203,7 +216,7 @@ Map<String, Object?> decisionJson(AirlockDecisionOnAction d) {
 final class _Records implements CarriesOutEachProgram {
   final handed = <String>[];
 
-  Future<Outcome<T>> _record<T>(String what) async {
+  Future<Outcome<T>> _record<T extends Object>(String what) async {
     handed.add(what);
     return const NothingRan('recorded');
   }
@@ -269,7 +282,7 @@ void main() {
       [
         for (final d in decided)
           switch (d) {
-            final Allow<Object?> allow => allow.addressedTo.driver.name,
+            final Allow<Object> allow => allow.addressedTo.driver.name,
             Deny() => 'deny',
           },
       ],
@@ -287,7 +300,7 @@ void main() {
     );
     final by = _Records();
     for (final d in decided) {
-      if (d case final Allow<Object?> allow) await allow.carryOut(by);
+      if (d case final Allow<Object> allow) await allow.carryOut(by);
     }
     expect(by.handed, [
       'readFile a.dart',
@@ -530,7 +543,7 @@ void main() {
     ).decision;
     expect(switch (whatsApp) {
       Deny(:final reason) => reason,
-      Allow<Object?>() => null,
+      Allow<Object>() => null,
     }, isA<GrantDoesNotFit>());
     expect(
       (whatsApp as Deny).why,
@@ -601,7 +614,7 @@ void main() {
         StoppedPartwayAt(first, {file}),
       })) {
         Deny(:final reason) => reason,
-        Allow<Object?>() => null,
+        Allow<Object>() => null,
       }, isA<MayHaveRunBefore>());
       // Another file isn't blocked.
       expect(
@@ -706,7 +719,11 @@ void main() {
         ChangingRequests.of([teamsPost('a')])!,
       ),
       web: GrantWebRequests(
-        ruleFor: (_) => (rule: RedirectsTo.of([downloads])!, by: byRow),
+        ruleFor: (_) => (
+          rule: RedirectsTo.of([HttpsOrigin.of(downloads)!])!,
+          keeps: const KeepsWholeBody(),
+          by: byRow,
+        ),
       ),
     ).decision;
     expect(changesOf(toDownloads), {
@@ -717,6 +734,7 @@ void main() {
       proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
       fetch: const GrantFetch(
         rule: RedirectsToAnyPublicSite(),
+        keeps: KeepsWholeBody(),
         by: AllowedByPerson(),
       ),
     ).decision;
@@ -739,13 +757,133 @@ void main() {
         ChangingRequests.of([teamsPost('a')])!,
       ),
       web: GrantWebRequests(
-        ruleFor: (_) => (rule: const RedirectsToAnyPublicSite(), by: byRow),
+        ruleFor: (_) => (
+          rule: const RedirectsToAnyPublicSite(),
+          keeps: const KeepsWholeBody(),
+          by: byRow,
+        ),
       ),
     ).decision;
     expect(
       (signed as Deny).reason,
       isA<GrantDoesNotFit>(),
     ); // cast-ok: checked by type
+  });
+
+  final onlyIds = KeepsJsonFields(
+    JsonFieldsToKeep.of({JsonFieldName.parse('id')!: const KeptScalar()})!,
+  );
+
+  test('a keep rule its fetch can not pair with is denied as a keep rule that '
+      'does not fit, never an allow', () {
+    final bytes = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.bytes)),
+      fetch: GrantFetch(
+        rule: const FollowsNoRedirect(),
+        keeps: onlyIds,
+        by: const AllowedByPerson(),
+      ),
+    );
+    expect(
+      (bytes.decision as Deny).reason,
+      isA<KeepRuleDoesNotFit>(),
+    ); // cast-ok: checked by type
+    final back = AirlockDecisionOnAction.readFromHistory(bytes.toEntryBody());
+    expect(
+      (back.decision as Deny).reason,
+      isA<KeepRuleDoesNotFit>(),
+    ); // cast-ok: checked by type
+  });
+
+  final postKeepingBytes = ProposedRequest.change(
+    teams,
+    method: ChangingMethod.post,
+    path: conversation,
+    signIn: hart,
+    body: RequestBody(teamsMessageOf('hi'), ContentType.json),
+    keep: BodyToKeep.bytes,
+  );
+
+  test('a keep rule a web request can not pair with is denied as a keep rule '
+      'that does not fit, never an allow', () {
+    final decided = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([postKeepingBytes])!,
+      ),
+      web: GrantWebRequests(
+        ruleFor: (_) =>
+            (rule: const FollowsNoRedirect(), keeps: onlyIds, by: byRow),
+      ),
+    );
+    expect(
+      (decided.decision as Deny).reason,
+      isA<KeepRuleDoesNotFit>(),
+    ); // cast-ok: checked by type
+  });
+
+  test('a recorded allow whose keep rule its request can not pair with is '
+      'refused at its keeps', () {
+    final fetch = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.bytes)),
+    );
+    final fetchCase =
+        decisionJson(fetch)['fetch']!
+            as Map<String, Object?>; // cast-ok: as written
+    expect(
+      whyNot(
+        rewritten(fetch, {
+          'fetch': {...fetchCase, 'keeps': encodeResponseBodyRule(onlyIds)},
+        }),
+      ),
+      'decided.decision.fetch.keeps: can not be granted to its fetch',
+    );
+
+    final web = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([postKeepingBytes])!,
+      ),
+    );
+    final webCase =
+        decisionJson(web)['makeWebRequests']!
+            as Map<String, Object?>; // cast-ok: as written
+    final asked =
+        (webCase['requests']! as List<Object?>).single!
+            as Map<String, Object?>; // cast-ok: as written
+    expect(
+      whyNot(
+        rewritten(web, {
+          'makeWebRequests': {
+            ...webCase,
+            'requests': [
+              {...asked, 'keeps': encodeResponseBodyRule(onlyIds)},
+            ],
+          },
+        }),
+      ),
+      'decided.decision.makeWebRequests.requests[0].keeps: can not be granted '
+      'to its request',
+    );
+  });
+
+  test('a keep rule is recorded with its allow and reads back as granted', () {
+    final fetch = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
+      fetch: GrantFetch(
+        rule: const FollowsNoRedirect(),
+        keeps: onlyIds,
+        by: const AllowedByPerson(),
+      ),
+    );
+    final body = fetch.toEntryBody();
+    expect(utf8.decode(body), contains('"keeps"'));
+    final back = AirlockDecisionOnAction.readFromHistory(body);
+    expect(back.toEntryBody(), body);
+    expect(switch (back.decision) {
+      AllowedFetch(:final granted) => granted.request.keeps,
+      _ => null,
+    }, isA<KeepsJsonFields>());
   });
 
   test("a proposal's id is the hash of what the logbook stored, header and "
@@ -906,14 +1044,14 @@ void main() {
       final hands = _Hands();
       final allow =
           decide(proposal, web: web, fetch: fetch).decision
-              as Allow<Object?>; // cast-ok: decided granting
+              as Allow<Object>; // cast-ok: decided granting
       await allow.carryOut(hands);
       return hands;
     }
 
     test('web requests reach the driver exactly as the allow holds them, '
         'each bound to its own rule', () async {
-      final toDownloads = RedirectsTo.of([downloads])!;
+      final toDownloads = RedirectsTo.of([HttpsOrigin.of(downloads)!])!;
       final hands = await handed(
         proposalOf(
           Program.makeWebRequests,
@@ -924,6 +1062,7 @@ void main() {
             rule: request.body?.text == teamsMessageOf('a')
                 ? const FollowsNoRedirect()
                 : toDownloads,
+            keeps: const KeepsWholeBody(),
             by: byRow,
           ),
         ),
@@ -946,7 +1085,7 @@ void main() {
 
     test('a fetch reaches the driver as one GET bound to its one rule, '
         'keeping its body as asked', () async {
-      final toTeams = RedirectsTo.of([teams])!;
+      final toTeams = RedirectsTo.of([HttpsOrigin.of(teams)!])!;
       final hands = await handed(
         proposalOf(
           Program.fetch,
@@ -956,7 +1095,11 @@ void main() {
             keep: BodyToKeep.bytes,
           ),
         ),
-        fetch: GrantFetch(rule: toTeams, by: const AllowedByPerson()),
+        fetch: GrantFetch(
+          rule: toTeams,
+          keeps: const KeepsWholeBody(),
+          by: const AllowedByPerson(),
+        ),
       );
       final fetch = hands.fetch!;
       expect(fetch.proposed.method, Method.get);
@@ -1069,7 +1212,7 @@ void main() {
       for (final (i, p) in cases.indexed) {
         final method = methods[i];
         final allow =
-            decide(p).decision as Allow<Object?>; // cast-ok: decided granting
+            decide(p).decision as Allow<Object>; // cast-ok: decided granting
         final machine = _NoDrivers();
         expect(allow.carryOut(machine), isNull, reason: method);
         expect(machine.reached, [method]);
@@ -1186,7 +1329,7 @@ void main() {
       expect(
         switch (reply) {
           Deny(:final reason) => reason,
-          Allow<Object?>() => null,
+          Allow<Object>() => null,
         },
         isA<GrantDoesNotFit>(),
         reason: why,

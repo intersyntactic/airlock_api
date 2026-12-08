@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:checked_json/checked_json.dart';
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
@@ -35,7 +36,7 @@ final _each =
 
 /// [program] on [input], kept typed together: the pair a tool would build.
 ({String Function(PlaceInTrajectory at) proposal, Reach Function() reach})
-_one<I, O>(Program<I, O> program, I input) => (
+_one<I, O extends Object>(Program<I, O> program, I input) => (
   proposal: (at) => program.proposal(input, at: at),
   reach: () => program.reachOf(input),
 );
@@ -54,7 +55,8 @@ void main() {
         expect(proposal.place, at);
         expect(
           proposal.open(
-            <I, O>(program, input) => program.proposal(input, at: at),
+            <I, O extends Object>(program, input) =>
+                program.proposal(input, at: at),
           ),
           written,
         );
@@ -70,7 +72,9 @@ void main() {
       const StoppedPartway(why: 'disk full', done: null),
     ];
     for (final outcome in outcomes) {
-      final json = jsonDecode(jsonEncode(Program.write.outcomeToJson(outcome)));
+      final json = JsonValue.decode(
+        jsonEncode(Program.write.outcomeToJson(outcome)),
+      );
       expect(
         jsonEncode(
           Program.write.outcomeToJson(Program.write.outcomeFromJson(json)),
@@ -79,8 +83,47 @@ void main() {
       );
     }
     expect(
-      () => Program.write.outcomeFromJson({'kind': 'maybe'}),
+      () => Program.write.outcomeFromJson(JsonValue.decode('{"kind":"maybe"}')),
       throwsFormatException,
+    );
+  });
+
+  test('a bad output is refused by the field it was read from, named once', () {
+    String refusal(Program<Object?, Object> program, String json) {
+      try {
+        program.outcomeFromJson(JsonValue.decode(json));
+      } on FormatException catch (e) {
+        return e.message;
+      }
+      return 'read';
+    }
+
+    final git = Executable.parse('git')!;
+    expect(
+      [
+        refusal(Program.write, '{"kind":"ran","output":7}'),
+        refusal(
+          Program.write,
+          '{"kind":"stoppedPartway","why":"disk full","done":7}',
+        ),
+        refusal(Program.write, '{"kind":"ran","output":{"replaced":7}}'),
+        refusal(
+          Program.write,
+          '{"kind":"stoppedPartway","why":"disk full","done":{"replaced":7}}',
+        ),
+        refusal(
+          git,
+          '{"kind":"ran","output":{"kind":"exited","exitCode":"x",'
+          '"stdout":"","stderr":""}}',
+        ),
+      ],
+      [
+        'output: not a write result',
+        'done: not a write result',
+        'output.replaced: not true or false',
+        'done.replaced: not true or false',
+        'output.exitCode: not an integer',
+      ],
     );
   });
 
@@ -93,7 +136,9 @@ void main() {
       SourceMessageId.parse('3EB0C767D26A1D9B')!,
     );
     final program = Program.replyToOwnConversation;
-    final json = jsonDecode(jsonEncode(program.outcomeToJson(Ran([posted]))));
+    final json = JsonValue.decode(
+      jsonEncode(program.outcomeToJson(Ran([posted]))),
+    );
     final back = switch (program.outcomeFromJson(json)) {
       Ran(:final output) => output,
       NothingRan() || StoppedPartway() => null,
@@ -411,12 +456,12 @@ void main() {
       final read = ProgramWithInput.read('read', 'reports/q3.txt');
       expect(
         read,
-        isA<ProgramWithInput<Object?, Object?>>()
+        isA<ProgramWithInput<Object?, Object>>()
             .having((w) => w.program, 'program', Program.read)
             .having((w) => w.reach, 'reach', isA<Reads>()),
       );
       final body = switch (read) {
-        final ProgramWithInput<Object?, Object?> work => work.proposal(
+        final ProgramWithInput<Object?, Object> work => work.proposal(
           at: place,
         ),
         NotAProgramWithInput(:final why) => fail(why),
@@ -432,7 +477,7 @@ void main() {
         ProgramWithInput.read('start', {
           'args': ['--version'],
         }, executable: 'dart'),
-        isA<ProgramWithInput<Object?, Object?>>().having(
+        isA<ProgramWithInput<Object?, Object>>().having(
           (w) => w.program,
           'program',
           Executable.parse('dart'),

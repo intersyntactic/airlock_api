@@ -39,7 +39,7 @@ final class AirlockDecisionOnAction {
   Uint8List toEntryBody() => DecisionBody(
     ObjectId.parse(proposed.hex)!, // same digest
     switch (decision) {
-      final Allow<Object?> allow => allow.addressedTo,
+      final Allow<Object> allow => allow.addressedTo,
       Deny() => DenyHead.deny,
     },
     _jsonLine(
@@ -71,11 +71,11 @@ final class AirlockDecisionOnAction {
   ]) {
     final entry = _read(body, field);
     return switch (entry.decision) {
-      final Allow<Object?> allow when allow.driver == driver => ForThisDriver._(
+      final Allow<Object> allow when allow.driver == driver => ForThisDriver._(
         entry,
         allow,
       ),
-      Allow<Object?>() || Deny() => const NotForThisDriver._(),
+      Allow<Object>() || Deny() => const NotForThisDriver._(),
     };
   }
 
@@ -142,7 +142,7 @@ final class ForThisDriver extends ReadForDriver {
   const ForThisDriver._(this.entry, this.allow);
 
   final AirlockDecisionOnAction entry;
-  final Allow<Object?> allow;
+  final Allow<Object> allow;
 }
 
 /// A deny, or an allow addressed to another driver: nothing for this driver.
@@ -166,7 +166,7 @@ String _reachName(Reach reach) => switch (reach) {
 
 /// [reach] as the program and input that make it.
 Object? _reachToJson(Reach reach) {
-  Map<String, Object?> as<I>(Program<I, Object?> program, I input) => {
+  Map<String, Object?> as<I>(Program<I, Object> program, I input) => {
     ...program._wire.program,
     'input': program._wire.inputToJson(input),
   };
@@ -239,6 +239,7 @@ Object? _decisionToJson(Decision decision) {
             {
               'request': encodeProposedRequest(r.request.proposed),
               'redirects': encodeRedirectRule(r.request.redirects),
+              'keeps': encodeResponseBodyRule(r.request.keeps),
               ...by(r.by),
             },
         ],
@@ -249,6 +250,7 @@ Object? _decisionToJson(Decision decision) {
       'fetch': {
         'request': _webFetchToJson(granted.fetch),
         'redirects': encodeRedirectRule(granted.request.redirects),
+        'keeps': encodeResponseBodyRule(granted.request.keeps),
         ...by(granted.by),
         ...reliedOn(),
       },
@@ -336,6 +338,7 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
     'noModelDriverForSignIn': {'signIn': signIn.name},
   },
   RedirectRuleDoesNotFit() => 'redirectRuleDoesNotFit',
+  KeepRuleDoesNotFit() => 'keepRuleDoesNotFit',
   ReplyDoesNotFitEndpoint() => 'replyDoesNotFitEndpoint',
   NoDriverForReplyEndpoint() => 'noDriverForReplyEndpoint',
   RefusedByRules(:final why) => {'refusedByRules': why},

@@ -41,7 +41,7 @@ final class Deny extends Decision {
 /// lets only that driver take it, and only before then. Each case fixes
 /// which kind of driver, so an allow can't be addressed to a driver of
 /// another kind.
-sealed class Allow<O> extends Decision {
+sealed class Allow<O extends Object> extends Decision {
   Allow._(DateTime validUntil, List<EntryId> reliedOn)
     : validUntil = DateTime.fromMillisecondsSinceEpoch(
         validUntil.millisecondsSinceEpoch,
@@ -68,7 +68,7 @@ sealed class Allow<O> extends Decision {
   Future<Outcome<O>>? carryOut(CarriesOutEachProgram by);
 
   /// [outcome] as the outcome entry holds it, by this case's program's
-  /// codec. Through an `Allow<Object?>`, passing another allow's outcome
+  /// codec. Through an `Allow<Object>`, passing another allow's outcome
   /// compiles and fails at run time with a TypeError, since Dart checks a
   /// covariant parameter on call.
   Object? outcomeToJson(Outcome<O> outcome);
@@ -300,7 +300,12 @@ final class GrantedWebRequests {
   /// a grant is made, from a ruling or from the logbook.
   static GrantedWebRequests? _of(
     List<
-      ({ProposedRequest request, RedirectRule rule, AllowedByRowOrPerson by})
+      ({
+        ProposedRequest request,
+        RedirectRule rule,
+        ResponseBodyRule keeps,
+        AllowedByRowOrPerson by,
+      })
     >
     asked,
   ) {
@@ -309,7 +314,7 @@ final class GrantedWebRequests {
     }
     final granted = <({GrantedRequest request, AllowedByRowOrPerson by})>[];
     for (final a in asked) {
-      final bound = GrantedRequest.under(a.request, a.rule);
+      final bound = GrantedRequest.under(a.request, a.rule, keeps: a.keeps);
       if (bound == null) return null;
       granted.add((request: bound, by: a.by));
     }
@@ -331,8 +336,9 @@ final class GrantedFetch {
   static GrantedFetch? _of(
     WebFetch fetch,
     RedirectRule rule,
+    ResponseBodyRule keeps,
     AllowedByRowOrPerson by,
-  ) => switch (GrantedRequest.under(fetch.asRequest, rule)) {
+  ) => switch (GrantedRequest.under(fetch.asRequest, rule, keeps: keeps)) {
     final bound? => GrantedFetch._(fetch, bound, by),
     null => null,
   };
@@ -373,7 +379,9 @@ Set<WhatAnActionChanges> _changesOfRequest(GrantedRequest granted) => {
   ...switch (granted.redirects) {
     FollowsNoRedirect() => const <WhatAnActionChanges>{},
     RedirectsStayUnder(:final under) => {ChangesAtOrigin(under.origin)},
-    RedirectsTo(:final sites) => {for (final s in sites) ChangesAtOrigin(s)},
+    RedirectsTo(:final sites) => {
+      for (final s in sites) ChangesAtOrigin(s.origin),
+    },
     RedirectsToAnyPublicSite() => {const ChangesAtAnyOrigin()},
   },
 };

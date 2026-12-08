@@ -94,7 +94,10 @@ abstract final class Action<A> extends Result<A> {
 abstract interface class ProposesActions {
   /// [program] run on [input], proposed; its outcome once the airlock has
   /// decided it and, if allowed, a driver has carried it out.
-  Future<Outcome<O>> propose<I, O>(Program<I, O> program, I input);
+  Future<Outcome<O>> propose<I, O extends Object>(
+    Program<I, O> program,
+    I input,
+  );
 }
 
 /// An [Action] of a [Program] taking [I] and giving [O].
@@ -103,7 +106,7 @@ abstract interface class ProposesActions {
 /// is the program's own input type. Built from a program and an input side
 /// by side, inference would widen [I] to fit both, and a [WriteFile] given a
 /// `String` would compile.
-final class _Action<I, O, A> extends Action<A> {
+final class _Action<I, O extends Object, A> extends Action<A> {
   const _Action(this._program, this._input, this._then) : super._();
 
   final Program<I, O> _program;
@@ -153,7 +156,7 @@ final class Failed extends Result<Never> {
 ///
 /// A model call is one too, [AskTheModel]: the model is outside the
 /// station, so the case's words leave the machine with every call.
-sealed class Program<I, O> {
+sealed class Program<I, O extends Object> {
   const Program();
 
   static const read = ReadFile();
@@ -207,10 +210,11 @@ sealed class Program<I, O> {
       outcome.toJson(_wire.outputToJson);
 
   /// [json], as [outcomeToJson] wrote it, read back. Throws a
-  /// [FormatException] naming the field.
-  Outcome<O> outcomeFromJson(Object? json) => Outcome.fromJson(
+  /// [JsonFieldException] for the outcome's own fields and a
+  /// [FormatException] naming the field for its output's.
+  Outcome<O> outcomeFromJson(JsonValue json) => Outcome.fromJson(
     json,
-    (output) => _wire.outputFromJson(output, 'output'),
+    (output) => _wire.outputFromJson(output.toJson(), '${output.path}'),
   );
 
   /// How this program, its input and its output travel between the agent
@@ -345,9 +349,9 @@ final class Executable extends Program<Args, ExecResult> {
   _Wire<Args, ExecResult> get _wire => _Wire(
     {'program': 'start', 'executable': program.value},
     inputToJson: (args) => args.toJson(),
-    inputFromJson: _namingField(Args.fromJson),
+    inputFromJson: _namingField(_fromPlain(Args.fromJson)),
     outputToJson: (result) => result.toJson(),
-    outputFromJson: _namingField(ExecResult.fromJson),
+    outputFromJson: _namingField(_fromPlain(ExecResult.fromJson)),
   );
 
   /// By [program], so a rule naming a program matches every action that
@@ -843,6 +847,15 @@ final class RedirectRuleDoesNotFit extends GrantDoesNotFit {
 
   @override
   String get why => 'a redirect rule can not be granted to its request';
+}
+
+/// A granted keep rule can't be paired with what its request or fetch
+/// keeps of the body, such as only some fields of a body kept as bytes.
+final class KeepRuleDoesNotFit extends GrantDoesNotFit {
+  const KeepRuleDoesNotFit();
+
+  @override
+  String get why => 'a keep rule can not be granted to its request';
 }
 
 /// The reply, as its endpoint's writer drew it, can't be sent to that

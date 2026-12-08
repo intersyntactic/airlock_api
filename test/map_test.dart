@@ -10,7 +10,10 @@ final class _Proposer implements ProposesActions {
   final proposed = <String>[];
 
   @override
-  Future<Outcome<O>> propose<I, O>(Program<I, O> program, I input) async {
+  Future<Outcome<O>> propose<I, O extends Object>(
+    Program<I, O> program,
+    I input,
+  ) async {
     proposed.add(program.name);
     return switch (const Ran(Wrote(replaced: false))) {
       final Outcome<O> wrote when program is WriteFile => wrote,
@@ -79,9 +82,11 @@ final class _Answering implements ProposesActions {
   final Outcome<Wrote> outcome;
 
   @override
-  Future<Outcome<O>> propose<I, O>(Program<I, O> program, I input) async =>
-      switch (outcome) {
-        final Outcome<O> answer => answer,
-        _ => throw StateError('not a write: ${program.name}'),
-      };
+  Future<Outcome<O>> propose<I, O extends Object>(
+    Program<I, O> program,
+    I input,
+  ) async => switch (outcome) {
+    final Outcome<O> answer => answer,
+    _ => throw StateError('not a write: ${program.name}'),
+  };
 }
