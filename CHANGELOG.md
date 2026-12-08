@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.37.0
+
+Breaking. No refusal repeats text it read: each names where the bad value
+was and what was wanted, as is_web_address_vocabulary and checked_json
+already do. The wire is unchanged.
+
+- `WaitingToStart` is gone; import it from is_trajectory_runner_api.
+- An unknown case is `<field>: not a case`, without its name:
+  `decided.decision: not a case: remove` is now
+  `decided.decision: not a case`. An unknown case holding something other
+  than an object used to be refused by a path that named it
+  (`decided.decision.<case>: not an object`); it is now `not a case` too.
+- An unknown program is `not a program`, without its name, from
+  `ProgramWithInput.read` and in a reach (`decided.decision.reach.program:
+  not a program`).
+- A key nothing expects is `<field>: carries a key not expected here`,
+  without naming it, as is_web_request_vocabulary words it:
+  `input: unexpected (headers)` is now
+  `input: carries a key not expected here`.
+- A null is looked for only under the keys a case has, so an unexpected
+  key holding null is refused as unexpected rather than as
+  `<field>.<key>: null`. A null under a key the case has still reads
+  `<field>.<key>: null`.
+- An allow under a driver of the wrong kind is
+  `<field>: addressed to a driver not of its kind`, without the driver's
+  name: `decided.decision.write: addressed to web-driver, which is not a
+  driver of its kind` is now
+  `decided.decision.write: addressed to a driver not of its kind`.
+- An allow's `reliedOn` is read after its keys are checked, so an
+  unexpected key is refused before a bad entry id beside it.
+
 ## 0.36.0
 
 is_web_request_vocabulary ^0.7.0, is_web_address_vocabulary ^0.3.0 and

@@ -170,8 +170,8 @@ void main() {
       [
         'not a proposal',
         'not a proposal',
-        'not a program: delete',
-        'not a program: start',
+        'not a program',
+        'not a program',
         'not a place',
         'not a place',
       ],
@@ -233,8 +233,8 @@ void main() {
           ),
       ],
       [
-        startsWith('input: unexpected (body)'),
-        startsWith('input: unexpected (headers)'),
+        startsWith('input: carries a key not expected here'),
+        startsWith('input: carries a key not expected here'),
         startsWith('input.keep'),
         startsWith('input.path'),
         startsWith('input.path'),
@@ -532,7 +532,8 @@ void main() {
             ProgramWithInput() => null,
           };
       final unknown = why('delete', 'x');
-      expect(unknown, 'not a program: delete');
+      expect(unknown, 'not a program');
+      expect(why('marker-SENTINEL', 'x'), 'not a program');
       final badInput = why('fetch', {'origin': 'https://example.com'});
       expect(badInput, isNotNull);
       for (final (program, input, reason) in [

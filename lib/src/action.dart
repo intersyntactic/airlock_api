@@ -28,7 +28,6 @@ import 'package:is_shapes/is_shapes.dart'
 
 part 'wire_reading.dart';
 part 'proposal.dart';
-part 'waiting_to_start.dart';
 part 'model_request.dart';
 part 'decision_entry.dart';
 part 'reply_requests.dart';

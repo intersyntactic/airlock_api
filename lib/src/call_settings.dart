@@ -382,16 +382,18 @@ Object? _choiceRefusalToJson(ChoiceRefusal reason) => switch (reason) {
 
 /// [raw] read back as [_choiceRefusalToJson] wrote it.
 ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
-    // wire-ok: reads the case name a recorded refusal's JSON carries
-    switch (_soleCase(raw, field, const {'noRulesEntry'})) {
-      ('noRulesEntry', _) => const NoRulesEntry(),
-      ('chooserIsOnNoList', final body) => _at('$field.chooserIsOnNoList', () {
-        final at = '$field.chooserIsOnNoList';
-        final json = _object(at, body);
-        _exactly(at, json, const {'rules'});
-        return ChooserIsOnNoList(rules: _entryId(json, 'rules', at));
-      }),
-      ('noRowLetsPersonChoose', final body) => _at(
+    switch (_soleCase(raw, field, _ChoiceRefusalCase.values)) {
+      (_ChoiceRefusalCase.noRulesEntry, _) => const NoRulesEntry(),
+      (_ChoiceRefusalCase.chooserIsOnNoList, final body) => _at(
+        '$field.chooserIsOnNoList',
+        () {
+          final at = '$field.chooserIsOnNoList';
+          final json = _object(at, body);
+          _exactly(at, json, const {'rules'});
+          return ChooserIsOnNoList(rules: _entryId(json, 'rules', at));
+        },
+      ),
+      (_ChoiceRefusalCase.noRowLetsPersonChoose, final body) => _at(
         '$field.noRowLetsPersonChoose',
         () {
           final at = '$field.noRowLetsPersonChoose';
@@ -404,14 +406,29 @@ ChoiceRefusal _choiceRefusalFromJson(Object? raw, String field) =>
           );
         },
       ),
-      ('unreadableRules', final body) => _at('$field.unreadableRules', () {
-        final at = '$field.unreadableRules';
-        final json = _object(at, body);
-        _exactly(at, json, const {'entry'});
-        return UnreadableRules(entry: _entryId(json, 'entry', at));
-      }),
-      (final other, _) => throw FormatException('$field: not a case: $other'),
+      (_ChoiceRefusalCase.unreadableRules, final body) => _at(
+        '$field.unreadableRules',
+        () {
+          final at = '$field.unreadableRules';
+          final json = _object(at, body);
+          _exactly(at, json, const {'entry'});
+          return UnreadableRules(entry: _entryId(json, 'entry', at));
+        },
+      ),
     };
+
+/// The cases [_choiceRefusalFromJson] reads.
+enum _ChoiceRefusalCase implements _WireCase {
+  noRulesEntry(bare: true),
+  chooserIsOnNoList(),
+  noRowLetsPersonChoose(),
+  unreadableRules();
+
+  const _ChoiceRefusalCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
 
 /// [call] as the logbook holds it: one key naming its case.
 Object? _callSettingsToJson(CallSettingsGranted call) => switch (call) {
@@ -451,20 +468,19 @@ Object? _callSettingsToJson(CallSettingsGranted call) => switch (call) {
 /// [json] read back as [_callSettingsToJson] wrote it. Throws a
 /// [FormatException] naming the part, from [field].
 CallSettingsGranted _callSettingsFromJson(Object? raw, String field) {
-  final (key, value) = _soleCase(raw, field, const {});
-  final at = '$field.$key';
+  final (kind, value) = _soleCase(raw, field, _CallSettingsCase.values);
+  final at = '$field.${kind.name}';
   return _at(at, () {
     final body = _object(at, value);
-    // wire-ok: the logbook's case key, read once here into the sealed type.
-    return switch (key) {
-      'startingModel' => () {
+    return switch (kind) {
+      _CallSettingsCase.startingModel => () {
         _exactly(at, body, const {'settings', 'rules'});
         return CallGoesAsStartingModel(
           _settings(body, at),
           rules: _entryId(body, 'rules', at),
         );
       }(),
-      'choice' => () {
+      _CallSettingsCase.choice => () {
         _exactly(at, body, const {
           'decision',
           'settings',
@@ -480,7 +496,7 @@ CallSettingsGranted _callSettingsFromJson(Object? raw, String field) {
           rules: _entryId(body, 'rules', at),
         );
       }(),
-      'startingModelAfterWithdrawal' => () {
+      _CallSettingsCase.startingModelAfterWithdrawal => () {
         _exactly(at, body, const {'settings', 'withdrawn', 'rules'});
         return CallGoesAsStartingModelAfterWithdrawal(
           _settings(body, at),
@@ -488,9 +504,18 @@ CallSettingsGranted _callSettingsFromJson(Object? raw, String field) {
           rules: _entryId(body, 'rules', at),
         );
       }(),
-      _ => throw FormatException('$field: not a case: $key'),
     };
   });
+}
+
+/// The cases [_callSettingsFromJson] reads, each an object.
+enum _CallSettingsCase implements _WireCase {
+  startingModel,
+  choice,
+  startingModelAfterWithdrawal;
+
+  @override
+  bool get bare => false;
 }
 
 EntryId _entryId(JsonObject json, String key, String field) =>
