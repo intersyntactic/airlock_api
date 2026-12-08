@@ -459,7 +459,7 @@ WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
       ('anyOrigin', _) => const ChangesAtAnyOrigin(),
       ('anything', _) => const ChangesAnything(),
       ('origin', final value) => ChangesAtOrigin(
-        decodeOrigin(value, '$field.origin'),
+        _decodeOrigin(value, '$field.origin'),
       ),
       ('program', final String value) => ChangesThroughProgram(
         ProgramName.parse(value) ??

@@ -210,6 +210,10 @@ T Function(Object? json, String field) _namingField<T>(
   }
 };
 
+/// [json] as an origin, refused under [field].
+Origin _decodeOrigin(Object? json, String field) =>
+    _namingField((j) => decodeOrigin(JsonValue.parse(j)))(json, field);
+
 /// [fromJson], which reads a [JsonValue], as a reader of a plain decoded
 /// value; one that is not JSON is a [JsonFieldException] at its root.
 T Function(Object? json) _fromPlain<T>(T Function(JsonValue json) fromJson) =>
@@ -232,8 +236,11 @@ WebFetch _webFetchFromJson(Object? input, [String field = 'fetch']) {
   return _at(field, () {
     _exactly(field, json, const {'origin', 'path', 'signIn', 'keep'});
     return WebFetch(
-      decodeOrigin(json.raw('origin'), '$field.origin'),
-      path: decodeWebPath(json.raw('path'), '$field.path'),
+      _decodeOrigin(json.raw('origin'), '$field.origin'),
+      path: _namingField((j) => decodeWebPath(JsonValue.parse(j)))(
+        json.raw('path'),
+        '$field.path',
+      ),
       signIn: switch (json.raw('signIn')) {
         null => null,
         final name => decodeSignIn(name, '$field.signIn'),
