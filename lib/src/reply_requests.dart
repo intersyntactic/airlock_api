@@ -25,6 +25,10 @@ abstract interface class WritesReplyRequests<E extends RepliesUnderWebAddress> {
   /// sent. [trajectory] is the one replying, as the trusted side knows it,
   /// for anything in the reply that answers back to it, such as a button to
   /// close it; never taken from the proposal.
+  ///
+  /// Returns [] for content it can't write; it shouldn't throw. The airlock
+  /// denies the reply as [ReplyDoesNotFitEndpoint] for either, before
+  /// anything is sent.
   List<ProposedRequest> draw(
     E to,
     TrajectoryId trajectory,
@@ -47,9 +51,7 @@ abstract interface class WritesReplyRequests<E extends RepliesUnderWebAddress> {
 /// endpoint's origin and path whose body is the endpoint's
 /// [PinnedBodyFields.replyBody] of one piece, its pins and that text and
 /// nothing else, so no writer can aim a reply at another conversation or
-/// add a field to it. An endpoint whose [PinnedBodyFields] has no text
-/// field, such as WhatsApp's, gets no reply this way: the airlock answers
-/// [NothingRan] before [draw] is called or anything is sent.
+/// add a field to it.
 ///
 /// Several services can share this endpoint kind, so the airlock picks the
 /// writer by the endpoint's address: each writer names the [addresses] it
@@ -60,9 +62,12 @@ abstract interface class WritesPinnedBodyReplyRequests {
   Set<({Origin origin, WebPath path})> get addresses;
 
   /// [content] as the text of each message to post to [to], in order,
-  /// each within the service's limits. Never empty: the airlock refuses an
-  /// empty list as [NothingRan], before anything is sent. [trajectory] is
-  /// the one replying, as the trusted side knows it.
+  /// each within the service's limits. [trajectory] is the one replying, as
+  /// the trusted side knows it.
+  ///
+  /// Returns [] for content it can't write; it shouldn't throw. The airlock
+  /// denies the reply as [ReplyDoesNotFitEndpoint] for either, before
+  /// anything is sent.
   List<ReplyText> draw(
     RepliesWithPinnedBodyFields to,
     TrajectoryId trajectory,

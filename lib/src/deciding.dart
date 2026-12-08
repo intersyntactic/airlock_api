@@ -290,28 +290,49 @@ final class ProposalToDecide implements ReadToDecide {
 }
 
 /// [content] drawn by [reply]'s writer, granted to go to its endpoint as
-/// [signIn]; null when the endpoint's `of` refuses what was drawn, or a
-/// driver sends to it, which none does yet.
+/// [signIn]; null when the writer throws, the endpoint's `of` refuses what
+/// was drawn, or a driver sends to it, which none does yet.
 GrantedReply? _drawReply(
   ReplyEndpointWithWriter reply,
   TrajectoryId trajectory,
   ReplyContent content,
   SignIn signIn,
 ) => switch (reply) {
-  UnderWebAddressWithWriter(:final to, :final writer) =>
-    GrantedReplyUnderWebAddress.of(
+  UnderWebAddressWithWriter(:final to, :final writer) => switch (_drawnOrNull(
+    () => writer.draw(to, trajectory, content),
+  )) {
+    final drawn? => GrantedReplyUnderWebAddress.of(
       to,
       asSignIn: signIn,
-      drawn: writer.draw(to, trajectory, content),
+      drawn: drawn,
     ),
-  PinnedBodyWithWriter(:final to, :final writer) =>
-    GrantedReplyWithPinnedBody.of(
+    null => null,
+  },
+  PinnedBodyWithWriter(:final to, :final writer) => switch (_drawnOrNull(
+    () => writer.draw(to, trajectory, content),
+  )) {
+    final pieces? => GrantedReplyWithPinnedBody.of(
       to,
       asSignIn: signIn,
-      pieces: writer.draw(to, trajectory, content),
+      pieces: pieces,
     ),
+    null => null,
+  },
   ThroughDriverEndpoint() => null,
 };
+
+/// What a module's reply writer [draw]s, or null when it throws anything,
+/// so the proposal is recorded as denied instead of the exception leaving
+/// `decided` before any decision is recorded, to throw again on every
+/// restart. Errors are caught too: a writer's bug, such as a [RangeError]
+/// while cutting text to a service's limit, is the likeliest throw.
+T? _drawnOrNull<T extends Object>(T Function() draw) {
+  try {
+    return draw();
+  } on Object {
+    return null;
+  }
+}
 
 /// [ruled], or, when it allows a change [blocked] names, a [Deny]: a
 /// partial run first, since it needs a person, then an allow in flight.
