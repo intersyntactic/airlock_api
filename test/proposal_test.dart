@@ -242,6 +242,35 @@ void main() {
     );
   });
 
+  test('a bad origin or path is refused by its field, never quoting it', () {
+    final fetch = {
+      'origin': '$teams',
+      'path': '/x',
+      'signIn': 'hart-bot',
+      'keep': 'text',
+    };
+    final refusals = [
+      for (final bad in [
+        {'origin': 'ftp://marker-SENTINEL.example'},
+        {'origin': 7},
+        {'path': 'marker-SENTINEL-no-slash'},
+      ])
+        _rejected(
+          jsonEncode({
+            'place': [1, 0, 0],
+            'program': 'fetch',
+            'input': {...fetch, ...bad},
+          }),
+        ),
+    ];
+    expect(refusals, [
+      'input.origin: not an origin',
+      'input.origin: not an origin',
+      'input.path: not a web path',
+    ]);
+    expect(refusals, everyElement(isNot(contains('SENTINEL'))));
+  });
+
   test('a GET, any headers, a granted redirect rule, or no requests at all '
       'is rejected, naming the part', () {
     String propose(Object? input) => jsonEncode({

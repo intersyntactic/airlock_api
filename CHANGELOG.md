@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.36.0
+
+is_web_request_vocabulary ^0.7.0, is_web_address_vocabulary ^0.3.0 and
+is_conversation_vocabulary ^0.8.0, the versions the checked_json 0.6
+generation locks. Nothing changes in this package's API or on the wire.
+
+- A dependent that reads origins or web paths itself moves to
+  is_web_address_vocabulary ^0.3.0 with this release: its decoders take a
+  `JsonValue` and no field name.
+- A refused origin or web path still reads `<field>: not <what>` and
+  carries nothing of the refused value.
+
 ## 0.35.0
 
 Breaking, wire included: checked_json ^0.6.0 and every package below it
