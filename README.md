@@ -189,9 +189,6 @@ its own.
   `proposalRejectedToJson(proposed, why)` answers a `Rejected` proposal,
   and `readOutcomeOfProposedAction(body)` reads one back as
   `(proposed:, result:)`, or null.
-- `WaitingToStart` (kind `waiting-to-start`, `{"trajectory": <hex>}`):
-  trajectory_runner writes it once, on a chain of its own, when a path with no
-  `assigned` entry yet has to wait for room.
 - The OS users trajectory_runner hands each path, `LoopUser` and `Suit`, live
   in is_pool_user_vocabulary; this package doesn't name them.
 
