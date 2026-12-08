@@ -58,17 +58,8 @@ Decision _decisionFromJson(Object? raw, DecisionHead head, String field) =>
 
 /// [raw] as the allow [_decisionToJson] wrote under [head].
 Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
-  final (key, value) = _soleCase(raw, field, const {}, const {
-    'read',
-    'readBytes',
-    'write',
-    'start',
-    'makeWebRequests',
-    'fetch',
-    'model',
-    'reply',
-  });
-  final at = '$field.$key';
+  final (kind, value) = _soleCase(raw, field, _AllowCase.values);
+  final at = '$field.${kind.name}';
   return _at(at, () {
     final json = _object(at, value);
     // Keys are checked before nulls, so a null is only named by a key this
@@ -94,16 +85,15 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
         ),
       },
     };
-    // wire-ok: the case key a recorded decision's JSON carries, read once here.
-    switch (key) {
-      case 'read' || 'readBytes':
+    switch (kind) {
+      case _AllowCase.read || _AllowCase.readBytes:
         exactly(const {'path', 'by', 'reliedOn'});
         final path = _namingField(RelativePath.fromJson)(
           json.raw('path'),
           '$at.path',
         );
         final driver = driverOf(FileDriver.named(head.driver));
-        return key == 'read'
+        return kind == _AllowCase.read
             ? AllowedRead._(
                 path,
                 by: rowOrPerson('by'),
@@ -118,7 +108,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
                 validUntil: validUntil,
                 reliedOn: reliedOn,
               );
-      case 'write':
+      case _AllowCase.write:
         exactly(const {'file', 'by', 'reliedOn'});
         return AllowedWrite._(
           _namingField(FileText.fromJson)(json.raw('file'), '$at.file'),
@@ -127,7 +117,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case 'start':
+      case _AllowCase.start:
         exactly(const {'program', 'args', 'by', 'reliedOn'});
         return AllowedStart._(
           ProgramName.parse(json.string('program')) ??
@@ -143,7 +133,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case 'makeWebRequests':
+      case _AllowCase.makeWebRequests:
         exactly(const {'requests', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         final asked = [
@@ -190,7 +180,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case 'fetch':
+      case _AllowCase.fetch:
         exactly(const {'request', 'redirects', 'keeps', 'by', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         final fetch = _webFetchFromJson(json.raw('request'), '$at.request');
@@ -211,7 +201,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case 'model':
+      case _AllowCase.model:
         exactly(const {'request', 'granted', 'reliedOn'});
         return AllowedModelCall._(
           ModelRequestEntryId(request: _entryId(json, 'request', at)),
@@ -220,7 +210,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case 'reply':
+      case _AllowCase.reply:
         exactly(const {'granted', 'by', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         return AllowedReply._(
@@ -236,10 +226,23 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      default:
-        throw FormatException('$field: not a case');
     }
   });
+}
+
+/// The cases [_allowFromJson] reads, each an object.
+enum _AllowCase implements _WireCase {
+  read,
+  readBytes,
+  write,
+  start,
+  makeWebRequests,
+  fetch,
+  model,
+  reply;
+
+  @override
+  bool get bare => false;
 }
 
 /// [json] read back as `_grantedReplyToJson` wrote it, through the `of` of
@@ -298,98 +301,100 @@ List<EntryId> _reliedOnFromJson(JsonObject json, String field) => [
         (throw FormatException('$field.reliedOn[$i]: not an entry id')),
 ];
 
-/// The one case [raw] names, a bare word in [words] or an object whose one
-/// key is in [carrying], and that key's value; a [FormatException] naming
-/// [field] otherwise. The name is checked here, so a path is only ever built
-/// from a case this package wrote, and no refusal repeats what was read.
-(String, Object?) _soleCase(
+/// One case of a sealed type as the logbook names it: its [name] is the
+/// wire key, and a [bare] case is written as that word alone, carrying
+/// nothing.
+abstract interface class _WireCase implements Enum {
+  bool get bare;
+}
+
+/// The one case of [cases] that [raw] names, a bare word or an object with
+/// exactly one key, and that key's value; a [FormatException] naming
+/// [field] otherwise. A path is only ever built from a case in [cases], so
+/// no refusal repeats what was read.
+(C, Object?) _soleCase<C extends _WireCase>(
   Object? raw,
   String field,
-  Set<String> words,
-  Set<String> carrying,
+  List<C> cases,
 ) {
+  final byName = cases.asNameMap();
   if (raw is String) {
-    if (words.contains(raw)) return (raw, null);
-    throw FormatException('$field: not a case');
+    return switch (byName[raw]) {
+      final C c when c.bare => (c, null),
+      _ => throw FormatException('$field: not a case'),
+    };
   }
   final object = _object(field, raw);
   if (object.keys.length != 1) {
     throw FormatException('$field: not one case');
   }
-  final key = object.keys.single;
-  // A case in [words] carries nothing, so it is only ever the bare word: as
-  // an object, its value would be dropped on reading.
-  if (words.contains(key)) {
-    throw FormatException('$field.$key: carries no value, so is a bare word');
-  }
-  if (!carrying.contains(key)) throw FormatException('$field: not a case');
-  return (key, object.raw(key));
+  return switch (byName[object.keys.single]) {
+    null => throw FormatException('$field: not a case'),
+    // A bare case carries nothing, so as an object its value would be
+    // dropped on reading.
+    final C c when c.bare => throw FormatException(
+      '$field.${c.name}: carries no value, so is a bare word',
+    ),
+    final C c => (c, object.raw(c.name)),
+  };
+}
+
+/// The cases [_allowedByFromJson] reads.
+enum _AllowedByCase implements _WireCase {
+  person(bare: true),
+  row(),
+  startingModel(),
+  makeup();
+
+  const _AllowedByCase({this.bare = false});
+
+  @override
+  final bool bare;
 }
 
 /// [raw] read back as `_allowedByToJson` wrote it.
-AllowedBy _allowedByFromJson(Object? raw, String field) =>
-    // wire-ok: reads the case name a recorded decision's JSON carries
-    switch (_soleCase(
-      raw,
-      field,
-      const {'person'},
-      const {'row', 'startingModel', 'makeup'},
-    )) {
-      ('person', _) => const AllowedByPerson(),
-      ('row', final body) => _at('$field.row', () {
-        final json = _object('$field.row', body);
-        _exactly('$field.row', json, const {'rule', 'rules'});
-        return AllowedByRow(
-          _ruleName(json, 'rule', '$field.row'),
-          rules: _entryId(json, 'rules', '$field.row'),
-        );
-      }),
-      ('startingModel', final body) => _at('$field.startingModel', () {
-        final json = _object('$field.startingModel', body);
-        _exactly('$field.startingModel', json, const {'rules'});
-        return AllowedByStartingModel(
-          rules: _entryId(json, 'rules', '$field.startingModel'),
-        );
-      }),
-      ('makeup', final body) => _at('$field.makeup', () {
-        final json = _object('$field.makeup', body);
-        _exactly('$field.makeup', json, const {'admission'});
-        return AllowedByMakeup(
-          admission: _entryId(json, 'admission', '$field.makeup'),
-        );
-      }),
-      _ => throw FormatException('$field: not a case'),
-    };
+AllowedBy _allowedByFromJson(Object? raw, String field) => switch (_soleCase(
+  raw,
+  field,
+  _AllowedByCase.values,
+)) {
+  (_AllowedByCase.person, _) => const AllowedByPerson(),
+  (_AllowedByCase.row, final body) => _at('$field.row', () {
+    final json = _object('$field.row', body);
+    _exactly('$field.row', json, const {'rule', 'rules'});
+    return AllowedByRow(
+      _ruleName(json, 'rule', '$field.row'),
+      rules: _entryId(json, 'rules', '$field.row'),
+    );
+  }),
+  (_AllowedByCase.startingModel, final body) => _at('$field.startingModel', () {
+    final json = _object('$field.startingModel', body);
+    _exactly('$field.startingModel', json, const {'rules'});
+    return AllowedByStartingModel(
+      rules: _entryId(json, 'rules', '$field.startingModel'),
+    );
+  }),
+  (_AllowedByCase.makeup, final body) => _at('$field.makeup', () {
+    final json = _object('$field.makeup', body);
+    _exactly('$field.makeup', json, const {'admission'});
+    return AllowedByMakeup(
+      admission: _entryId(json, 'admission', '$field.makeup'),
+    );
+  }),
+};
 
 /// [raw] read back as `_denialToJson` wrote it.
-// wire-ok: reads the case name a recorded decision's JSON carries
 DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
   raw,
   field,
-  const {
-    'noRulesEntry',
-    'redirectRuleDoesNotFit',
-    'keepRuleDoesNotFit',
-    'replyDoesNotFitEndpoint',
-    'noDriverForReplyEndpoint',
-  },
-  const {
-    'noModelDriverForSignIn',
-    'noRowCovers',
-    'grantWithdrawn',
-    'unreadableRules',
-    'mayHaveRunBefore',
-    'waitsOn',
-    'refusedByRules',
-    'refusedByPerson',
-  },
+  _DenialCase.values,
 )) {
-  ('noRulesEntry', _) => const NoRulesEntry(),
-  ('redirectRuleDoesNotFit', _) => const RedirectRuleDoesNotFit(),
-  ('keepRuleDoesNotFit', _) => const KeepRuleDoesNotFit(),
-  ('replyDoesNotFitEndpoint', _) => const ReplyDoesNotFitEndpoint(),
-  ('noDriverForReplyEndpoint', _) => const NoDriverForReplyEndpoint(),
-  ('noModelDriverForSignIn', final body) => _at(
+  (_DenialCase.noRulesEntry, _) => const NoRulesEntry(),
+  (_DenialCase.redirectRuleDoesNotFit, _) => const RedirectRuleDoesNotFit(),
+  (_DenialCase.keepRuleDoesNotFit, _) => const KeepRuleDoesNotFit(),
+  (_DenialCase.replyDoesNotFitEndpoint, _) => const ReplyDoesNotFitEndpoint(),
+  (_DenialCase.noDriverForReplyEndpoint, _) => const NoDriverForReplyEndpoint(),
+  (_DenialCase.noModelDriverForSignIn, final body) => _at(
     '$field.noModelDriverForSignIn',
     () {
       final at = '$field.noModelDriverForSignIn';
@@ -401,12 +406,12 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       );
     },
   ),
-  ('noRowCovers', final body) => _at('$field.noRowCovers', () {
+  (_DenialCase.noRowCovers, final body) => _at('$field.noRowCovers', () {
     final json = _object('$field.noRowCovers', body);
     _exactly('$field.noRowCovers', json, const {'rules'});
     return NoRowCovers(rules: _entryId(json, 'rules', '$field.noRowCovers'));
   }),
-  ('grantWithdrawn', final body) => _at('$field.grantWithdrawn', () {
+  (_DenialCase.grantWithdrawn, final body) => _at('$field.grantWithdrawn', () {
     final at = '$field.grantWithdrawn';
     final json = _object(at, body);
     _exactly(at, json, const {'rule', 'allowedBefore', 'rules'});
@@ -416,23 +421,29 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       rules: _entryId(json, 'rules', at),
     );
   }),
-  ('unreadableRules', final body) => _at('$field.unreadableRules', () {
-    final json = _object('$field.unreadableRules', body);
-    _exactly('$field.unreadableRules', json, const {'entry'});
-    return UnreadableRules(
-      entry: _entryId(json, 'entry', '$field.unreadableRules'),
-    );
-  }),
-  ('mayHaveRunBefore', final body) => _at('$field.mayHaveRunBefore', () {
-    final at = '$field.mayHaveRunBefore';
-    final json = _object(at, body);
-    _exactly(at, json, const {'target', 'previous'});
-    return MayHaveRunBefore(
-      _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
-      previous: _entryId(json, 'previous', at),
-    );
-  }),
-  ('waitsOn', final body) => _at('$field.waitsOn', () {
+  (_DenialCase.unreadableRules, final body) => _at(
+    '$field.unreadableRules',
+    () {
+      final json = _object('$field.unreadableRules', body);
+      _exactly('$field.unreadableRules', json, const {'entry'});
+      return UnreadableRules(
+        entry: _entryId(json, 'entry', '$field.unreadableRules'),
+      );
+    },
+  ),
+  (_DenialCase.mayHaveRunBefore, final body) => _at(
+    '$field.mayHaveRunBefore',
+    () {
+      final at = '$field.mayHaveRunBefore';
+      final json = _object(at, body);
+      _exactly(at, json, const {'target', 'previous'});
+      return MayHaveRunBefore(
+        _whatAnActionChangesFromJson(json.raw('target'), '$at.target'),
+        previous: _entryId(json, 'previous', at),
+      );
+    },
+  ),
+  (_DenialCase.waitsOn, final body) => _at('$field.waitsOn', () {
     final at = '$field.waitsOn';
     final json = _object(at, body);
     _exactly(at, json, const {'target', 'allow'});
@@ -441,13 +452,33 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       allow: _entryId(json, 'allow', at),
     );
   }),
-  ('refusedByRules', final String why) => RefusedByRules(why),
-  ('refusedByPerson', final String why) => RefusedByPerson(why),
-  ('refusedByRules' || 'refusedByPerson', _) => throw FormatException(
-    '$field: its words are not a string',
-  ),
-  _ => throw FormatException('$field: not a case'),
+  (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
+  (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
+  (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
+    throw FormatException('$field: its words are not a string'),
 };
+
+/// The cases [_denialFromJson] reads.
+enum _DenialCase implements _WireCase {
+  noRulesEntry(bare: true),
+  redirectRuleDoesNotFit(bare: true),
+  keepRuleDoesNotFit(bare: true),
+  replyDoesNotFitEndpoint(bare: true),
+  noDriverForReplyEndpoint(bare: true),
+  noModelDriverForSignIn(),
+  noRowCovers(),
+  grantWithdrawn(),
+  unreadableRules(),
+  mayHaveRunBefore(),
+  waitsOn(),
+  refusedByRules(),
+  refusedByPerson();
+
+  const _DenialCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
 
 /// What [read] reads from an object at [field], a field of the wrong shape
 /// named by its dotted path from [field]: checked_json names it by its key
@@ -485,25 +516,35 @@ void _exactly(String field, JsonObject json, Set<String> keys) {
 
 /// [raw] read back as `_whatAnActionChangesToJson` wrote it.
 WhatAnActionChanges _whatAnActionChangesFromJson(Object? raw, String field) =>
-    // wire-ok: reads the case name a recorded decision's JSON carries
-    switch (_soleCase(
-      raw,
-      field,
-      const {'anyOrigin', 'anything'},
-      const {'origin', 'program', 'file'},
-    )) {
-      ('anyOrigin', _) => const ChangesAtAnyOrigin(),
-      ('anything', _) => const ChangesAnything(),
-      ('origin', final value) => ChangesAtOrigin(
+    switch (_soleCase(raw, field, _WhatAnActionChangesCase.values)) {
+      (_WhatAnActionChangesCase.anyOrigin, _) => const ChangesAtAnyOrigin(),
+      (_WhatAnActionChangesCase.anything, _) => const ChangesAnything(),
+      (_WhatAnActionChangesCase.origin, final value) => ChangesAtOrigin(
         _decodeOrigin(value, '$field.origin'),
       ),
-      ('program', final String value) => ChangesThroughProgram(
-        ProgramName.parse(value) ??
-            (throw FormatException('$field.program: not a program')),
+      (_WhatAnActionChangesCase.program, final String value) =>
+        ChangesThroughProgram(
+          ProgramName.parse(value) ??
+              (throw FormatException('$field.program: not a program')),
+        ),
+      (_WhatAnActionChangesCase.program, _) => throw FormatException(
+        '$field.program: not a string',
       ),
-      ('program', _) => throw FormatException('$field.program: not a string'),
-      ('file', final value) => ChangesFileAt(
+      (_WhatAnActionChangesCase.file, final value) => ChangesFileAt(
         _namingField(RelativePath.fromJson)(value, '$field.file'),
       ),
-      _ => throw FormatException('$field: not a case'),
     };
+
+/// The cases [_whatAnActionChangesFromJson] reads.
+enum _WhatAnActionChangesCase implements _WireCase {
+  anyOrigin(bare: true),
+  anything(bare: true),
+  origin(),
+  program(),
+  file();
+
+  const _WhatAnActionChangesCase({this.bare = false});
+
+  @override
+  final bool bare;
+}
