@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.0
+
+- is_conversation_vocabulary ^0.9.0: printing a `ReplyText` or a
+  `GrantedReplyKey` shows how long it is, never what it says, so a
+  dependent that logs a granted reply's pieces no longer logs their text.
+  The wire is unchanged: reply bodies and the logbook still carry the text.
+
 ## 0.37.0
 
 Breaking. No refusal repeats text it read: each names where the bad value
