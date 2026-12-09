@@ -164,7 +164,9 @@ enum TrajectoryNeverDecided {
   admissionUnreadable("its trajectory's admission could not be read"),
 
   /// It closed before it had rules and a suit.
-  closedBeforeRulesAndSuit('its trajectory closed before it had rules');
+  closedBeforeRulesAndSuit(
+    'its trajectory closed before it had rules and a suit',
+  );
 
   const TrajectoryNeverDecided(this.why);
 
@@ -355,7 +357,8 @@ final class ForThisDriver extends ReadForDriver {
   final Allow<Object> allow;
 }
 
-/// A deny, or an allow addressed to another driver: nothing for this driver.
+/// A deny, a refusal, or an allow addressed to another driver: nothing for
+/// this driver.
 final class NotForThisDriver extends ReadForDriver {
   const NotForThisDriver._();
 }

@@ -80,7 +80,7 @@ final cases =
         ),
         notAProposal,
         '{"undecided":"closedBeforeRulesAndSuit"}',
-        'its trajectory closed before it had rules',
+        'its trajectory closed before it had rules and a suit',
       ),
     ];
 
