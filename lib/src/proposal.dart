@@ -396,6 +396,11 @@ Object? outcomeOfProposedActionToJson(EntryId proposed, Object? resultAsJson) =>
 
 /// The body answering [proposed], a logbook entry that was [Rejected]
 /// because [why]: refused, with no action decided.
+@Deprecated(
+  'An outcome written with no decision before it is refused by is_logbook '
+  '0.9.0 and later. Keep NotAProposalToDecide.refused() and extend it with '
+  'its outcomeToJson().',
+)
 Object? proposalRejectedToJson(EntryId proposed, String why) =>
     outcomeOfProposedActionToJson(
       proposed,

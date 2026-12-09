@@ -61,14 +61,15 @@ final class AirlockDecisionOnAction {
 
   /// [body] read by a process serving [driver], its own configuration:
   /// [ForThisDriver] with the allow when it is addressed to [driver], and
-  /// [NotForThisDriver] for a deny or an allow addressed to another driver,
-  /// which the driver skips. Throws a [FormatException] naming the part
-  /// only when [body] is malformed.
+  /// [NotForThisDriver] for a deny, an [AirlockRefusalOfUndecidedEntry] or
+  /// an allow addressed to another driver, which the driver skips. Throws a
+  /// [FormatException] naming the part only when [body] is malformed.
   static ReadForDriver readForDriver(
     Uint8List body,
     Driver driver, [
     String field = 'decided',
   ]) {
+    if (_readRefusal(body, field) != null) return const NotForThisDriver._();
     final entry = _read(body, field);
     return switch (entry.decision) {
       final Allow<Object?> allow when allow.driver == driver => ForThisDriver._(
@@ -145,9 +146,228 @@ final class ForThisDriver extends ReadForDriver {
   final Allow<Object?> allow;
 }
 
-/// A deny, or an allow addressed to another driver: nothing for this driver.
+/// A deny, a refusal, or an allow addressed to another driver: nothing for
+/// this driver.
 final class NotForThisDriver extends ReadForDriver {
   const NotForThisDriver._();
+}
+
+/// [body] read as an [AirlockRefusalOfUndecidedEntry]; null when its JSON
+/// line does not hold `undecided`, so it is read as an
+/// [AirlockDecisionOnAction]. Throws a [FormatException] naming the part
+/// when it holds `undecided` but is not a refusal.
+AirlockRefusalOfUndecidedEntry? _readRefusal(Uint8List body, String field) {
+  final parsed =
+      DecisionBody.parse(body) ??
+      (throw FormatException('$field: not a decision entry body'));
+  final json = _oneJsonLine(parsed.rest, field);
+  if (!json.has('undecided')) return null;
+  return _at(field, () {
+    _exactly(field, json, const {'undecided'});
+    if (parsed.head is! DenyHead) {
+      throw FormatException('$field: a refusal under an allow head');
+    }
+    return AirlockRefusalOfUndecidedEntry._(
+      EntryId.parse(parsed.proposal.hex)!, // same digest
+      _whyNotDecidedFromJson(json.raw('undecided'), '$field.undecided'),
+    );
+  });
+}
+
+/// The airlock's deny on the logbook entry [entry], which it did not decide
+/// by the rules, because [why]. It is kept as an
+/// [AirlockDecisionOnAction.kind] logbook entry: a deny dispatches nothing,
+/// so the logbook accepts it on any entry, on a chain or none, and the
+/// outcome answering [entry], [outcomeToJson], extends it, so the loop
+/// that wrote [entry] is answered.
+///
+/// Made only from what the airlock read: [NotAProposalToDecide.refused],
+/// [ProposalToDecide.refusedAsDecidingFailed], or
+/// [onTrajectoryNeverDecided] from the stored bytes, so [entry] is always
+/// the id of an entry the airlock holds.
+final class AirlockRefusalOfUndecidedEntry {
+  const AirlockRefusalOfUndecidedEntry._(this.entry, this.why);
+
+  /// [storedRequest], the bytes the logbook stored for an entry on a
+  /// trajectory the airlock will never decide, refused because [because].
+  /// Its id is [ObjectId.of] those bytes, as [ProposalToDecide.read] names
+  /// it; never passed in.
+  static AirlockRefusalOfUndecidedEntry onTrajectoryNeverDecided(
+    Uint8List storedRequest,
+    TrajectoryNeverDecided because,
+  ) => AirlockRefusalOfUndecidedEntry._(
+    EntryId.parse(ObjectId.of(storedRequest).hex)!, // same digest
+    OnTrajectoryNeverDecided._(because),
+  );
+
+  /// [body] read back as [toEntryBody] wrote it, as the airlock reads its
+  /// own history. Throws a [FormatException] naming the part when it is
+  /// not a refusal.
+  static AirlockRefusalOfUndecidedEntry readFromHistory(
+    Uint8List body, [
+    String field = 'decided',
+  ]) =>
+      _readRefusal(body, field) ??
+      (throw FormatException('$field: not a refusal'));
+
+  /// The logbook entry refused.
+  final EntryId entry;
+
+  final WhyNotDecided why;
+
+  /// The deny head, [entry] as its parent line, then one line of JSON
+  /// holding only `undecided`: [why].
+  Uint8List toEntryBody() => DecisionBody(
+    ObjectId.parse(entry.hex)!, // same digest
+    DenyHead.deny,
+    _jsonLine(JsonObject.of({'undecided': _whyNotDecidedToJson(why)})),
+  ).encode();
+
+  /// The body of the [outcomeOfProposedActionKind] entry that extends this
+  /// refusal: [entry] answered with [NothingRan] and [why]'s words.
+  Object? outcomeToJson() => outcomeOfProposedActionToJson(
+    entry,
+    NothingRan(why.why).toJson((_) => null),
+  );
+
+  /// One line for a log.
+  String describe() => 'deny ${entry.hex} undecided: ${why.why}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is AirlockRefusalOfUndecidedEntry &&
+      other.entry == entry &&
+      other.why == why;
+
+  @override
+  int get hashCode => Object.hash(entry, why);
+}
+
+/// Why the airlock refused an entry without deciding it.
+sealed class WhyNotDecided {
+  const WhyNotDecided();
+
+  /// Why, in words, for the model.
+  String get why;
+}
+
+/// The entry did not read as a proposal, because [why].
+final class NotAProposal extends WhyNotDecided {
+  const NotAProposal._(this.why);
+
+  @override
+  final String why;
+
+  @override
+  bool operator ==(Object other) => other is NotAProposal && other.why == why;
+
+  @override
+  int get hashCode => why.hashCode;
+}
+
+/// The proposal read, but deciding it failed. The words are fixed: what
+/// failed may quote model-written text, so it goes only to the airlock's
+/// own log.
+final class DecidingFailed extends WhyNotDecided {
+  const DecidingFailed._();
+
+  @override
+  String get why => 'the airlock failed while deciding it';
+}
+
+/// The entry is on a trajectory the airlock will never decide, because
+/// [because].
+final class OnTrajectoryNeverDecided extends WhyNotDecided {
+  const OnTrajectoryNeverDecided._(this.because);
+
+  final TrajectoryNeverDecided because;
+
+  @override
+  String get why => because.why;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnTrajectoryNeverDecided && other.because == because;
+
+  @override
+  int get hashCode => because.hashCode;
+}
+
+/// Why a trajectory will never have rules and a suit to decide by.
+enum TrajectoryNeverDecided {
+  /// The entry that admitted it could not be read.
+  admissionUnreadable("its trajectory's admission could not be read"),
+
+  /// It closed before it had rules and a suit.
+  closedBeforeRulesAndSuit(
+    'its trajectory closed before it had rules and a suit',
+  );
+
+  const TrajectoryNeverDecided(this.why);
+
+  /// Why, in words, for the model.
+  final String why;
+}
+
+/// The wire names of [WhyNotDecided]'s cases, the same as 0.39.0 writes.
+enum _NotDecidedCase {
+  notAProposal,
+  decidingFailed,
+  admissionUnreadable,
+  closedBeforeRulesAndSuit,
+}
+
+Object? _whyNotDecidedToJson(WhyNotDecided why) => switch (why) {
+  NotAProposal(:final why) => {
+    _NotDecidedCase.notAProposal.name: {'why': why},
+  },
+  DecidingFailed() => _NotDecidedCase.decidingFailed.name,
+  OnTrajectoryNeverDecided(
+    because: TrajectoryNeverDecided.admissionUnreadable,
+  ) =>
+    _NotDecidedCase.admissionUnreadable.name,
+  OnTrajectoryNeverDecided(
+    because: TrajectoryNeverDecided.closedBeforeRulesAndSuit,
+  ) =>
+    _NotDecidedCase.closedBeforeRulesAndSuit.name,
+};
+
+/// [raw] read back as [_whyNotDecidedToJson] wrote it. A refusal names
+/// where the bad value was, never the value.
+WhyNotDecided _whyNotDecidedFromJson(Object? raw, String field) {
+  final byName = _NotDecidedCase.values.asNameMap();
+  if (raw is String) {
+    return switch (byName[raw]) {
+      _NotDecidedCase.decidingFailed => const DecidingFailed._(),
+      _NotDecidedCase.admissionUnreadable => const OnTrajectoryNeverDecided._(
+        TrajectoryNeverDecided.admissionUnreadable,
+      ),
+      _NotDecidedCase.closedBeforeRulesAndSuit =>
+        const OnTrajectoryNeverDecided._(
+          TrajectoryNeverDecided.closedBeforeRulesAndSuit,
+        ),
+      _NotDecidedCase.notAProposal ||
+      null => throw FormatException('$field: not a case'),
+    };
+  }
+  final object = _object(field, raw);
+  if (object.keys.length != 1) throw FormatException('$field: not one case');
+  return switch (byName[object.keys.single]) {
+    _NotDecidedCase.notAProposal => _at('$field.notAProposal', () {
+      final at = '$field.notAProposal';
+      final json = _object(at, object.raw('notAProposal'));
+      _exactly(at, json, const {'why'});
+      return NotAProposal._(json.string('why'));
+    }),
+    null => throw FormatException('$field: not a case'),
+    final _NotDecidedCase bare &&
+        (_NotDecidedCase.decidingFailed ||
+            _NotDecidedCase.admissionUnreadable ||
+            _NotDecidedCase.closedBeforeRulesAndSuit) =>
+      throw FormatException(
+        '$field.${bare.name}: carries no value, so is a bare word',
+      ),
+  };
 }
 
 /// [reach]'s program, by name, for [AirlockDecisionOnAction.describe].
