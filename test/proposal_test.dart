@@ -454,7 +454,10 @@ void main() {
 
   test('a result reads back only with the proposal it answers, exactly', () {
     final id = fixtureEntryId('proposed');
-    final refused = proposalRejectedToJson(id, 'why');
+    final refused = outcomeOfProposedActionToJson(
+      id,
+      const NothingRan('why').toJson((_) => null),
+    );
     expect(
       jsonEncode(refused),
       '{"proposed":"${id.hex}","result":{"kind":"nothingRan","why":"why"}}',
