@@ -198,6 +198,6 @@ void main() {
 
   test('a refusal names no text it read', () {
     final body = denyWith('{"undecided":"<script>"}');
-    expect(whyNot(body), isNot(contains('<script>')));
+    expect(whyNot(body), 'decided.undecided: not a case');
   });
 }

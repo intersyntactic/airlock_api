@@ -158,10 +158,11 @@ model call, only a reply that tells the person, at `ProposedForTheReply`.
     `Deny.by` is the `DecidedBy`.
   `reliedOn` names the logbook entries the airlock read to decide beyond
   the rules.
-- `AirlockDecisionOnAction.toJson` / `fromJson`: a decision of every reach
-  as the logbook holds it (kind `airlock-decision-on-action`), its reach
-  written as the program and input that make it, naming the proposal it
-  answers.
+- `AirlockDecisionOnAction.toEntryBody()`: a decision of every reach as the
+  logbook holds it (kind `airlock-decision-on-action`), its reach written
+  as the program and input that make it, naming the proposal it answers.
+  A driver reads one back with `AirlockDecisionOnAction.readForDriver`,
+  and the airlock with `AirlockDecisionEntry.readFromHistory`.
 
 ## Between the agent loop and the airlock
 
