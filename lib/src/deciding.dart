@@ -65,7 +65,8 @@ sealed class ReadToDecide {
 }
 
 /// A stored request that is not a proposal to decide, because [why]. The
-/// airlock answers it with [proposalRejectedToJson] naming [id].
+/// airlock answers it with [refused], then the outcome that extends it,
+/// [AirlockRefusalOfUndecidedEntry.outcomeToJson].
 final class NotAProposalToDecide implements ReadToDecide {
   const NotAProposalToDecide._(this.id, this.why);
 
@@ -73,6 +74,11 @@ final class NotAProposalToDecide implements ReadToDecide {
   final EntryId id;
 
   final String why;
+
+  /// The airlock's deny on this entry, which the outcome answering it
+  /// extends.
+  AirlockRefusalOfUndecidedEntry refused() =>
+      AirlockRefusalOfUndecidedEntry._(id, NotAProposal._(why));
 }
 
 /// A proposal the airlock is to decide, on [trajectory].
@@ -123,6 +129,12 @@ final class ProposalToDecide implements ReadToDecide {
 
   /// What it would do to the world, as its input says in full.
   Reach get reach => _proposal.reach;
+
+  /// The airlock's deny on this proposal when [decided], or anything the
+  /// airlock does to decide it, throws. Its words are fixed, so what threw
+  /// stays in the airlock's own log and never reaches the loop.
+  AirlockRefusalOfUndecidedEntry refusedAsDecidingFailed() =>
+      AirlockRefusalOfUndecidedEntry._(id, const DecidingFailed._());
 
   /// The one way to make a decision entry. Exactly one callback runs: the
   /// one for this proposal's kind, handed this proposal's reach. It returns

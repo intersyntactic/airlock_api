@@ -159,6 +159,10 @@ model call, only a reply that tells the person, at `ProposedForTheReply`.
   as the logbook holds it (kind `airlock-decision-on-action`), its reach
   written as the program and input that make it, naming the proposal it
   answers.
+- `AirlockRefusalOfUndecidedEntry`: the airlock's deny, under the same kind,
+  on an entry it did not decide (not a proposal, deciding failed, or a
+  trajectory it will never decide). Its `outcomeToJson()` is the outcome
+  that extends it, so the loop that wrote the entry is answered.
 
 ## Between the agent loop and the airlock
 
@@ -183,7 +187,6 @@ its own.
   `{"proposed": <hex>, "result": <outcome>}`): `program.outcomeToJson`
   writes the outcome and `program.outcomeFromJson` reads it back;
   `outcomeOfProposedActionToJson(proposed, resultAsJson)` writes the body,
-  `proposalRejectedToJson(proposed, why)` answers a `Rejected` proposal,
   and `readOutcomeOfProposedAction(body)` reads one back as
   `(proposed:, result:)`, or null.
 - `WaitingToStart` (kind `waiting-to-start`, `{"trajectory": <hex>}`):

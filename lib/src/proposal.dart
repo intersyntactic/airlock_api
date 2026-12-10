@@ -367,8 +367,9 @@ Program<Object?, Object?>? _parseProgram(String name, Object? executable) =>
 
 /// An [ActionProposedByAgentLoop.kind] logbook entry that is not a
 /// proposal, because [why]. The airlock service keeps
-/// [proposalRejectedToJson] naming it, so the loop that wrote it is
-/// answered and no other path is stalled.
+/// [NotAProposalToDecide.refused] on it, then the outcome that extends
+/// that, so the loop that wrote it is answered and no other path is
+/// stalled.
 final class Rejected implements Received {
   const Rejected(this.why);
 
@@ -396,6 +397,11 @@ Object? outcomeOfProposedActionToJson(EntryId proposed, Object? resultAsJson) =>
 
 /// The body answering [proposed], a logbook entry that was [Rejected]
 /// because [why]: refused, with no action decided.
+@Deprecated(
+  'An outcome written with no decision before it is refused by is_logbook '
+  '0.9.0 and later. Keep NotAProposalToDecide.refused() and extend it with '
+  'its outcomeToJson().',
+)
 Object? proposalRejectedToJson(EntryId proposed, String why) =>
     outcomeOfProposedActionToJson(
       proposed,

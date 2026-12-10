@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.34.1
+
+Adds a way for the airlock to deny an entry it did not decide, so the
+outcome answering that entry extends a decision, as is_logbook 0.9.0 and
+later require. Nothing existing changes; the bytes are the same as
+0.39.0's.
+
+- `AirlockRefusalOfUndecidedEntry`: a deny head on the refused entry, then
+  one JSON line holding only `undecided`, kept under
+  `AirlockDecisionOnAction.kind`. It is made only by
+  `NotAProposalToDecide.refused()`,
+  `ProposalToDecide.refusedAsDecidingFailed()` (fixed words, so what threw
+  never reaches the loop), or
+  `AirlockRefusalOfUndecidedEntry.onTrajectoryNeverDecided(storedRequest,
+  TrajectoryNeverDecided)`. Its `outcomeToJson()` is the body of the
+  outcome that extends it, and `AirlockRefusalOfUndecidedEntry
+  .readFromHistory` reads one back.
+- `AirlockDecisionOnAction.readForDriver` reads a refusal as
+  `NotForThisDriver`.
+- `proposalRejectedToJson` is deprecated: it writes an outcome with no
+  decision before it, which the logbook refuses.
+
 ## 0.34.0
 
 Breaking, wire included: is_logbook_format ^0.5.0, which calls a pool a
