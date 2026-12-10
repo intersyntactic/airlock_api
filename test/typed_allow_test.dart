@@ -172,14 +172,22 @@ List<ProposalToDecide> eachCase() => [
   proposalOf(Program.replyToOwnConversation, content, reply: toSlack),
 ];
 
+/// [body] read back as the airlock's history reads it, which must be a
+/// decision on a proposal.
+AirlockDecisionOnAction historyOf(Uint8List body) =>
+    switch (AirlockDecisionEntry.readFromHistory(body)) {
+      final AirlockDecisionOnAction d => d,
+      AirlockRefusalOfUndecidedEntry() => fail('a refusal, not a decision'),
+    };
+
 /// [d] read back from its own entry body, as the airlock's history reads it.
 AirlockDecisionOnAction throughBody(AirlockDecisionOnAction d) =>
-    AirlockDecisionOnAction.readFromHistory(d.toEntryBody());
+    historyOf(d.toEntryBody());
 
 /// Why [body] is refused; null when it reads.
 String? whyNot(Uint8List body) {
   try {
-    AirlockDecisionOnAction.readFromHistory(body);
+    AirlockDecisionEntry.readFromHistory(body);
     return null;
   } on FormatException catch (e) {
     return e.message;
@@ -326,7 +334,7 @@ void main() {
     ];
     for (final d in decisions) {
       final body = d.toEntryBody();
-      final back = AirlockDecisionOnAction.readFromHistory(body);
+      final back = historyOf(body);
       expect(back.toEntryBody(), body, reason: d.describe());
       expect(back.trajectoryId, trajectoryId);
       expect(back.place, place);
@@ -786,7 +794,7 @@ void main() {
       (bytes.decision as Deny).reason,
       isA<KeepRuleDoesNotFit>(),
     ); // cast-ok: checked by type
-    final back = AirlockDecisionOnAction.readFromHistory(bytes.toEntryBody());
+    final back = historyOf(bytes.toEntryBody());
     expect(
       (back.decision as Deny).reason,
       isA<KeepRuleDoesNotFit>(),
@@ -876,7 +884,7 @@ void main() {
     );
     final body = fetch.toEntryBody();
     expect(utf8.decode(body), contains('"keeps"'));
-    final back = AirlockDecisionOnAction.readFromHistory(body);
+    final back = historyOf(body);
     expect(back.toEntryBody(), body);
     expect(switch (back.decision) {
       AllowedFetch(:final granted) => granted.request.keeps,

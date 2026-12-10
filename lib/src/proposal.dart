@@ -390,9 +390,9 @@ Program<Object?, Object>? _parseProgram(String name, Object? executable) =>
     };
 
 /// An [ActionProposedByAgentLoop.kind] logbook entry that is not a
-/// proposal, because [why]. The airlock service keeps
-/// [proposalRejectedToJson] naming it, so the loop that wrote it is
-/// answered and no other path is stalled.
+/// proposal, because [why]. The airlock service keeps its
+/// [AirlockRefusalOfUndecidedEntry] and the outcome extending it, so the
+/// loop that wrote it is answered and no other path is stalled.
 final class Rejected implements Received {
   const Rejected(this.why);
 
@@ -417,14 +417,6 @@ const outcomeOfProposedActionKind = 'outcome-of-proposed-action';
 /// entry as the logbook keeps it, never a hash of its body.
 Object? outcomeOfProposedActionToJson(EntryId proposed, Object? resultAsJson) =>
     {'proposed': proposed.hex, 'result': resultAsJson};
-
-/// The body answering [proposed], a logbook entry that was [Rejected]
-/// because [why]: refused, with no action decided.
-Object? proposalRejectedToJson(EntryId proposed, String why) =>
-    outcomeOfProposedActionToJson(
-      proposed,
-      NothingRan(why).toJson((_) => null),
-    );
 
 /// [body] read back as an [outcomeOfProposedActionKind] logbook entry's
 /// body: the proposal it answers and its result, which only the program

@@ -158,10 +158,11 @@ model call, only a reply that tells the person, at `ProposedForTheReply`.
     `Deny.by` is the `DecidedBy`.
   `reliedOn` names the logbook entries the airlock read to decide beyond
   the rules.
-- `AirlockDecisionOnAction.toJson` / `fromJson`: a decision of every reach
-  as the logbook holds it (kind `airlock-decision-on-action`), its reach
-  written as the program and input that make it, naming the proposal it
-  answers.
+- `AirlockDecisionOnAction.toEntryBody()`: a decision of every reach as the
+  logbook holds it (kind `airlock-decision-on-action`), its reach written
+  as the program and input that make it, naming the proposal it answers.
+  A driver reads one back with `AirlockDecisionOnAction.readForDriver`,
+  and the airlock with `AirlockDecisionEntry.readFromHistory`.
 
 ## Between the agent loop and the airlock
 
@@ -186,9 +187,17 @@ its own.
   `{"proposed": <hex>, "result": <outcome>}`): `program.outcomeToJson`
   writes the outcome and `program.outcomeFromJson` reads it back;
   `outcomeOfProposedActionToJson(proposed, resultAsJson)` writes the body,
-  `proposalRejectedToJson(proposed, why)` answers a `Rejected` proposal,
   and `readOutcomeOfProposedAction(body)` reads one back as
-  `(proposed:, result:)`, or null.
+  `(proposed:, result:)`, or null. An outcome always extends a decision.
+- A refusal (kind `airlock-decision-on-action`, deny head, body line
+  `{"undecided": <why>}`): `AirlockRefusalOfUndecidedEntry`, the airlock's
+  deny on an entry it did not decide. It is made only by
+  `NotAProposalToDecide.refused()`,
+  `ProposalToDecide.refusedAsDecidingFailed()`, or
+  `AirlockRefusalOfUndecidedEntry.onTrajectoryNeverDecided(storedRequest,
+  because)`, and its `outcomeToJson()` is the outcome that extends it.
+  `AirlockDecisionEntry.readFromHistory(body)` reads back either a decision
+  or a refusal.
 - The OS users trajectory_runner hands each path, `LoopUser` and `Suit`, live
   in is_pool_user_vocabulary; this package doesn't name them.
 

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.39.0
+
+Breaking. The airlock can deny an entry it did not decide, so the outcome
+answering that entry extends a decision, as is_logbook 0.9.0 and later
+require. An outcome with no previous entry is refused there.
+
+- `AirlockRefusalOfUndecidedEntry`: a deny head on the refused entry, then
+  one JSON line holding only `undecided`, kept under
+  `AirlockDecisionOnAction.kind`. It is made only from what the airlock
+  read:
+  - `NotAProposalToDecide.refused()`;
+  - `ProposalToDecide.refusedAsDecidingFailed()`, whose words are fixed,
+    so what threw never reaches the loop;
+  - `AirlockRefusalOfUndecidedEntry.onTrajectoryNeverDecided(storedRequest,
+    TrajectoryNeverDecided)`, which names the entry by the hash of its
+    stored bytes.
+
+  Its `outcomeToJson()` is the body of the outcome that extends it.
+- `proposalRejectedToJson` is gone: it wrote an outcome with no decision
+  before it, which the logbook refuses.
+- `AirlockDecisionOnAction.readFromHistory` is now
+  `AirlockDecisionEntry.readFromHistory`, which returns either an
+  `AirlockDecisionOnAction` or an `AirlockRefusalOfUndecidedEntry`.
+  `readForDriver` reads a refusal as `NotForThisDriver`.
+- A module's reply writer that throws while deciding is a recorded deny
+  (`ReplyDoesNotFitEndpoint`), not a throw out of `decided`.
+
 ## 0.38.0
 
 - is_conversation_vocabulary ^0.9.0: printing a `ReplyText` or a
