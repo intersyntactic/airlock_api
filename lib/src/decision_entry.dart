@@ -53,7 +53,10 @@ final class AirlockDecisionOnAction {
 
   /// [body] read back whole, as the airlock reads its own history: every
   /// decision, allow or deny, to any driver. Not for a driver, which reads
-  /// with [readForDriver]. Throws a [FormatException] naming the part.
+  /// with [readForDriver]. Throws a [FormatException] naming the part, and
+  /// on an [AirlockRefusalOfUndecidedEntry], which is kept under the same
+  /// [kind] and read with its own
+  /// [AirlockRefusalOfUndecidedEntry.readFromHistory].
   static AirlockDecisionOnAction readFromHistory(
     Uint8List body, [
     String field = 'decided',

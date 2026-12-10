@@ -367,8 +367,9 @@ Program<Object?, Object?>? _parseProgram(String name, Object? executable) =>
 
 /// An [ActionProposedByAgentLoop.kind] logbook entry that is not a
 /// proposal, because [why]. The airlock service keeps
-/// [proposalRejectedToJson] naming it, so the loop that wrote it is
-/// answered and no other path is stalled.
+/// [NotAProposalToDecide.refused] on it, then the outcome that extends
+/// that, so the loop that wrote it is answered and no other path is
+/// stalled.
 final class Rejected implements Received {
   const Rejected(this.why);
 

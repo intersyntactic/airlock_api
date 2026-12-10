@@ -65,7 +65,8 @@ sealed class ReadToDecide {
 }
 
 /// A stored request that is not a proposal to decide, because [why]. The
-/// airlock answers it with [proposalRejectedToJson] naming [id].
+/// airlock answers it with [refused], then the outcome that extends it,
+/// [AirlockRefusalOfUndecidedEntry.outcomeToJson].
 final class NotAProposalToDecide implements ReadToDecide {
   const NotAProposalToDecide._(this.id, this.why);
 
