@@ -2,13 +2,41 @@
 
 ## 0.40.0 (unreleased)
 
-Breaking: a new case of the sealed `DenialReason`.
+Breaking. An allowed model call lists the entries its driver may read,
+checked before it is allowed, and a reply can be refused when its
+trajectory's hops are spent. Moves to is_logbook_format ^0.6.0,
+is_conversation_vocabulary ^0.10.0 and is_web_request_vocabulary ^0.8.0.
 
+- Every allow's head carries `reads` (is_logbook_format 0.6.0), from the
+  new `Allow.reads`: for an `AllowedModelCall`, the request entry, then
+  the system prompt's pieces, then the request's, each once; for every
+  other allow, none. The head ends with an empty line. A model allow
+  read back whose head doesn't read its request first, or another allow
+  whose head reads anything, is refused.
+- `ModelRequestAsRead.of(call, request:, pieces:)` checks a model call's
+  entries, as the airlock read them from the call's own trajectory (it
+  names no trajectory), and gives either a `ModelRequestAsRead` or a
+  `ModelRequestNotAsNamed` naming the first entry that failed:
+  `ModelRequestEntryMissing`, `ModelRequestEntryOfWrongKind`,
+  `ModelRequestEntryUnreadable`, or `ModelRequestTextDoesNotMatchHash`
+  with which `TextOfModelRequest` it was. Each is a `DenialReason` with
+  fixed words, naming ids only, written as
+  `{"modelRequestEntryMissing": {"entry": <hex>}}` and so on, and
+  `{"modelRequestTextDoesNotMatchHash": {"entry": <hex>, "text":
+  "systemPrompt" | "request"}}`.
+- `GrantModelCall` takes `request:`, the `ModelRequestAsRead`. A grant
+  read for another call than the one decided is denied as that call's
+  request missing. `AllowedModelCall.request` holds it; `call` is now a
+  getter.
 - `HopsSpent(spentAt:)`: a reply refused because the trajectory's count
   of hops left is zero. `spentAt` is the entry where the count reached
   zero, the first entry recording 0 since it was last above 0; a later
   entry that inherits 0 doesn't move it. Written as
   `{"hopsSpent": {"spentAt": <hex>}}`.
+- New cases of the sealed `DenialReason` (`HopsSpent` and the
+  `ModelRequestNotAsNamed` family) and of is_logbook_format's
+  `WriteRefusal` stop a switch over every case compiling until it names
+  them.
 
 ## 0.39.0
 

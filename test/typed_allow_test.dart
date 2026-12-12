@@ -35,6 +35,37 @@ final downloads = Origin.parse('https://downloads.example')!;
 final modelCall = ModelRequestEntryId(
   request: fixtureEntryId('a model request'),
 );
+final modelEntries = modelRequestOf(['You are terse.'], ['Say hi.', ' Now.']);
+final modelRead = ModelRequestAsRead.of(
+  modelCall,
+  request: modelEntries.request,
+  pieces: modelEntries.pieces,
+) as ModelRequestAsRead; // cast-ok: its entries are as named
+
+/// One refusal of each kind, of [modelCall] with one entry spoiled: the
+/// request, or its last piece (null for missing).
+List<ModelRequestNotAsNamed> modelRequestRefusals() {
+  final last = modelEntries.requestPieces.last;
+  final kept = modelEntries.pieces[last];
+  ModelRequestNotAsNamed spoiled(StoredEntry? request, StoredEntry? lastPiece) {
+    final pieces = {...modelEntries.pieces}..remove(last);
+    if (lastPiece != null) pieces[last] = lastPiece;
+    return ModelRequestAsRead.of(modelCall, request: request, pieces: pieces)
+        as ModelRequestNotAsNamed; // cast-ok: each one is spoiled
+  }
+
+  return [
+    spoiled(null, kept),
+    spoiled(modelEntries.request, null),
+    spoiled((kind: 'other', body: '{}'), kept),
+    spoiled(modelEntries.request, (kind: 'model-request-piece', body: '[]')),
+    spoiled(modelEntries.request, (
+      kind: 'model-request-piece',
+      body: '{"text": " Later."}',
+    )),
+  ];
+}
+
 final content = ReplyContent(text: ReplyText.parse('done')!);
 
 final teamsEndpoint = RepliesUnderWebAddress(
@@ -155,7 +186,11 @@ AirlockDecisionOnAction decide(
         by: AllowedByPerson(),
       ),
   onModelCall: (_) =>
-      model ?? GrantModelCall(CallGoesAsStartingModel(sonnet, rules: rules)),
+      model ??
+      GrantModelCall(
+        CallGoesAsStartingModel(sonnet, rules: rules),
+        request: modelRead,
+      ),
   onReply: (_) => GrantReply(signIn: hart, by: byRow),
 );
 
@@ -206,7 +241,11 @@ Uint8List rewritten(
     utf8.decode(parsed.rest),
   ) as Map<String, Object?>; // cast-ok: a test reads back the object it wrote
   return DecisionBody(parsed.proposal, switch ((parsed.head, driver)) {
-    (final AllowHead head, final driver?) => AllowHead(driver, head.validUntil),
+    (final AllowHead head, final driver?) => AllowHead(
+      driver,
+      head.validUntil,
+      reads: head.reads.toSet(),
+    ),
     (final head, _) => head,
   }, utf8.encode('${jsonEncode({...json, 'decision': decision})}\n')).encode();
 }
@@ -943,6 +982,7 @@ void main() {
       const NoDriverForReplyEndpoint(),
       NoRowCovers(rules: rules),
       HopsSpent(spentAt: admission),
+      ...modelRequestRefusals(),
       const RefusedByPerson('stopped'),
     ]) {
       final d = decide(
@@ -963,7 +1003,105 @@ void main() {
       if (back.reason case HopsSpent(:final spentAt)) {
         expect(spentAt, admission);
       }
+      if ((back.reason, reason) case (
+        final ModelRequestNotAsNamed read,
+        final ModelRequestNotAsNamed written,
+      )) {
+        expect(read.entry, written.entry);
+      }
+      if ((back.reason, reason) case (
+        ModelRequestTextDoesNotMatchHash(text: final read),
+        ModelRequestTextDoesNotMatchHash(text: final written),
+      )) {
+        expect(read, written);
+      }
     }
+  });
+
+  group("a model call's reads", () {
+    test('its head reads the request, then the system prompt, then the '
+        'request pieces', () {
+      final body = decide(proposalOf(Program.askTheModel, modelCall))
+          .toEntryBody();
+      final head =
+          DecisionBody.parse(body)!.head
+              as AllowHead; // cast-ok: decided granting
+      expect(
+        [for (final id in head.reads) id.hex],
+        [
+          modelCall.request.hex,
+          for (final id in modelEntries.systemPromptPieces) id.hex,
+          for (final id in modelEntries.requestPieces) id.hex,
+        ],
+      );
+      final back =
+          historyOf(body).decision
+              as AllowedModelCall; // cast-ok: decided granting
+      expect(back.reads, modelRead.reads);
+      expect(back.call.request, modelCall.request);
+    });
+
+    test('every other allow reads nothing', () {
+      for (final proposal in eachCase()) {
+        final decision = decide(proposal).decision;
+        if (decision case final Allow<Object> allow
+            when allow is! AllowedModelCall) {
+          expect(allow.reads, isEmpty, reason: allow.runtimeType.toString());
+          expect(allow.addressedTo.reads, isEmpty);
+        }
+      }
+    });
+
+    test("a grant read for another call is denied as that call's request "
+        'missing', () {
+      final other = ModelRequestEntryId(request: fixtureEntryId('another'));
+      final d = decide(proposalOf(Program.askTheModel, other)).decision;
+      expect(switch (d) {
+        Deny(reason: ModelRequestEntryMissing(:final entry)) => entry,
+        _ => null,
+      }, other.request);
+    });
+
+    test('a head that reads what its case does not is refused', () {
+      final model = decide(proposalOf(Program.askTheModel, modelCall));
+      final write = decide(proposalOf(Program.write, notes));
+      Uint8List withReads(AirlockDecisionOnAction d, Set<ObjectId> reads) {
+        final parsed = DecisionBody.parse(d.toEntryBody())!;
+        final head = parsed.head as AllowHead; // cast-ok: decided granting
+        return DecisionBody(
+          parsed.proposal,
+          AllowHead(head.driver, head.validUntil, reads: reads),
+          parsed.rest,
+        ).encode();
+      }
+
+      final piece = ObjectId.parse(modelEntries.requestPieces.first.hex)!;
+      expect(
+        whyNot(withReads(write, {piece})),
+        'decided.decision.write: only a model call reads entries',
+      );
+      expect(
+        whyNot(withReads(model, {piece})),
+        'decided.decision.model: its head does not read its request first',
+      );
+      expect(
+        whyNot(withReads(model, {})),
+        'decided.decision.model: its head does not read its request first',
+      );
+    });
+
+    test("a refused call's words name no piece's text", () {
+      for (final reason in modelRequestRefusals()) {
+        final d = decide(
+          proposalOf(Program.askTheModel, modelCall),
+          model: Refuse(reason),
+        );
+        for (final said in [d.describe(), (d.decision as Deny).why]) {
+          expect(said, isNot(contains('Say hi')));
+          expect(said, isNot(contains('terse')));
+        }
+      }
+    });
   });
 
   test('a program argument cannot forge a driver line', () {
@@ -1287,7 +1425,7 @@ void main() {
       final allow =
           decide(
                 proposalOf(Program.askTheModel, modelCall),
-                model: GrantModelCall(settings),
+                model: GrantModelCall(settings, request: modelRead),
               ).decision
               as AllowedModelCall; // cast-ok: decided granting
       await allow.carryOut(hands);

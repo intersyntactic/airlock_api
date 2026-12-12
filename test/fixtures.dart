@@ -1,7 +1,13 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
-    show AllowedByRow, GrantedReplyThroughDriver;
+    show
+        AllowedByRow,
+        GrantedReplyThroughDriver,
+        ModelRequestFromPieces,
+        ModelRequestPiece,
+        TextFromPieces;
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart'
     show AddressInExternalSystem, RepliesThroughDriverToAddress, ReplyText;
 import 'package:is_logbook_format/is_logbook_format.dart';
@@ -20,7 +26,54 @@ final hart = SignIn.parse('hart-bot')!;
 final addressed = AllowHead(
   DriverName.parse('web-driver')!,
   DateTime.utc(2026, 12, 5, 12),
+  reads: const {},
 );
+
+/// A logbook entry as the airlock's reader gives it back.
+typedef StoredEntry = ({String kind, String body});
+
+/// A model request whose system prompt is [systemPrompt] and whose request
+/// is [request], one piece entry per string, as the logbook keeps them:
+/// its entry, each piece's entry by id, and each text's piece ids in order.
+({
+  StoredEntry request,
+  Map<EntryId, StoredEntry> pieces,
+  List<EntryId> systemPromptPieces,
+  List<EntryId> requestPieces,
+})
+modelRequestOf(List<String> systemPrompt, List<String> request) {
+  final pieces = <EntryId, StoredEntry>{};
+  TextFromPieces textOf(String part, List<String> texts) {
+    final ids = <EntryId>[];
+    for (final (i, text) in texts.indexed) {
+      final id = fixtureEntryId('$part piece $i');
+      pieces[id] = (
+        kind: ModelRequestPiece.kind,
+        body: jsonEncode(ModelRequestPiece(text).toJson()),
+      );
+      ids.add(id);
+    }
+    return TextFromPieces(
+      pieces: ids,
+      sha256: ObjectId.of(utf8.encode(texts.join())),
+    );
+  }
+
+  final named = ModelRequestFromPieces(
+    systemPrompt: textOf('system prompt', systemPrompt),
+    request: textOf('request', request),
+  );
+  return (
+    request: (
+      kind: ModelRequestFromPieces.kind,
+      body: jsonEncode(named.toJson()),
+    ),
+    pieces: pieces,
+    systemPromptPieces: named.systemPrompt.pieces,
+    requestPieces: named.request.pieces,
+  );
+}
+
 final rules = fixtureEntryId('a rules version');
 final byRow = AllowedByRow(RuleName.parse('everyone-sonnet')!, rules: rules);
 final sonnet = ModelAndSignIn(

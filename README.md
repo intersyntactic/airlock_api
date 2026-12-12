@@ -114,6 +114,14 @@ while (result is Action<ExecResult>) {
 - `AskTheModel` (proposed as `model`) takes a `ModelCallNamingRequestEntry`:
   the `ModelRequestFromPieces` entry, and nothing else. The loop names no
   sign-in, model or effort.
+- Before allowing it, the airlock reads the request and its pieces from the
+  trajectory's own chain and checks them with `ModelRequestAsRead.of`,
+  which gives a `ModelRequestAsRead` for `GrantModelCall(request:)`, or a
+  `ModelRequestNotAsNamed` to refuse with: an entry missing, of another
+  kind, or unreadable, or a text not matching its sha256. A refusal names
+  entry ids, never what they hold. The allow's head lists the request,
+  then the system prompt's pieces, then the request's, as its `reads`:
+  the only entries its driver may read. Every other allow reads none.
 - `Allow.toCallTheModel(granted)` carries what the call goes out as, a
   `CallSettingsGranted`, kept as `grantedCall`:
   - `CallGoesAsStartingModel`: no one has chosen, so it goes as the rules'

@@ -250,10 +250,13 @@ final class ProposalToDecide implements ReadToDecide {
       },
       CallsTheModel(:final call) => switch (onModelCall(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantModelCall(:final settings, :final reliedOn) =>
+        GrantModelCall(:final request, :final reliedOn)
+            when request.call.request != call.request =>
+          deny(ModelRequestEntryMissing._(call.request), reliedOn),
+        GrantModelCall(:final settings, :final request, :final reliedOn) =>
           switch (modelDriverOf(settings.settings.signIn)) {
             final driver? => AllowedModelCall._(
-              call,
+              request,
               settings,
               driver: driver,
               validUntil: validUntil,
@@ -570,11 +573,21 @@ final class GrantFetch implements FetchRuling {
 }
 
 /// A model call allowed to go out as [settings], which say what let it
-/// through.
+/// through, its entries read as [request]. A call whose entries are not
+/// as named is a [Refuse] with the [ModelRequestNotAsNamed] that
+/// [ModelRequestAsRead.of] gave.
 final class GrantModelCall implements ModelCallRuling {
-  const GrantModelCall(this.settings, {this.reliedOn = const []});
+  const GrantModelCall(
+    this.settings, {
+    required this.request,
+    this.reliedOn = const [],
+  });
 
   final CallSettingsGranted settings;
+
+  /// The call's entries, checked; for another call than the one decided,
+  /// the call is denied as its request missing.
+  final ModelRequestAsRead request;
 
   @override
   final List<EntryId> reliedOn;

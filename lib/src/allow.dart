@@ -59,8 +59,16 @@ sealed class Allow<O extends Object> extends Decision {
   @override
   final List<EntryId> reliedOn;
 
+  /// The entries [driver] may read under this allow, in order: none but
+  /// for a model call.
+  Set<EntryId> get reads => const {};
+
   /// The head the logbook reads from the decision entry.
-  AllowHead get addressedTo => AllowHead(driver.name, validUntil);
+  AllowHead get addressedTo => AllowHead(
+    driver.name,
+    validUntil,
+    reads: {for (final id in reads) ObjectId.parse(id.hex)!}, // same digest
+  );
 
   /// This allow sent through [by]'s method for its program; null when this
   /// machine can't run it. Who may call it, and how often, is the taker's:
@@ -231,15 +239,22 @@ final class AllowedFetch extends Allow<WebResponse> {
 /// The model call [call], going out as [granted].
 final class AllowedModelCall extends Allow<ModelReply> {
   AllowedModelCall._(
-    this.call,
+    this.request,
     this.granted, {
     required this.driver,
     required DateTime validUntil,
     required List<EntryId> reliedOn,
   }) : super._(validUntil, reliedOn);
 
-  final ModelRequestEntryId call;
+  /// The call, with the pieces its request was checked to name.
+  final ModelRequestAsRead request;
   final CallSettingsGranted granted;
+
+  ModelRequestEntryId get call => request.call;
+
+  /// The request entry, then its pieces: all the driver reads to send it.
+  @override
+  Set<EntryId> get reads => request.reads;
 
   /// The model driver [granted]'s sign-in maps to.
   @override

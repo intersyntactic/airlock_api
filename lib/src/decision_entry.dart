@@ -252,8 +252,10 @@ final class AirlockDecisionOnAction extends AirlockDecisionEntry {
   /// This decision as the body of its logbook entry:
   ///
   /// - the [DecisionBody] the logbook reads: [proposed] as the parent line,
-  ///   then, for an [Allow], its driver and valid-until lines, written only by
-  ///   is_logbook_format. The head alone says allow or deny;
+  ///   then, for an [Allow], its driver and valid-until lines and a `reads`
+  ///   line for each of its [Allow.reads], then an empty line ending the
+  ///   head, written only by is_logbook_format. The head alone says allow
+  ///   or deny;
   /// - one line of JSON: the trajectory, the place, and the decision. An
   ///   allow is one object whose one key names its case, holding exactly
   ///   what runs; a deny holds its reach as the program and input that make
@@ -549,6 +551,18 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
   },
   HopsSpent(:final spentAt) => {
     'hopsSpent': {'spentAt': spentAt.hex},
+  },
+  ModelRequestEntryMissing(:final entry) => {
+    'modelRequestEntryMissing': {'entry': entry.hex},
+  },
+  ModelRequestEntryOfWrongKind(:final entry) => {
+    'modelRequestEntryOfWrongKind': {'entry': entry.hex},
+  },
+  ModelRequestEntryUnreadable(:final entry) => {
+    'modelRequestEntryUnreadable': {'entry': entry.hex},
+  },
+  ModelRequestTextDoesNotMatchHash(:final entry, :final text) => {
+    'modelRequestTextDoesNotMatchHash': {'entry': entry.hex, 'text': text.name},
   },
   NoModelDriverForSignIn(:final signIn) => {
     'noModelDriverForSignIn': {'signIn': signIn.name},

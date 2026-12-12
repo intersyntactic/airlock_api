@@ -160,3 +160,158 @@ List<EntryId> _entryIds(String field, List<String> hexes) => [
     EntryId.parse(hex) ??
         (throw FormatException('$field[$i]: not an entry id')),
 ];
+
+/// One of the two texts a [ModelRequestFromPieces] names.
+enum TextOfModelRequest { systemPrompt, request }
+
+/// What checking a model call's entries came to: [ModelRequestAsRead], or
+/// a [ModelRequestNotAsNamed] saying which entry failed and how.
+sealed class ModelRequestReading {}
+
+/// A model call whose [ModelRequestFromPieces] entry and every piece it
+/// names were read, each of its kind and readable, and each text joining
+/// to its sha256: what an [AllowedModelCall] is made from.
+///
+/// It holds ids only. The caller reads the entries through a reader that
+/// already checks they are on the call's own trajectory (the airlock's
+/// `EntryIndex.entryOn`), so it names no trajectory. An entry's id hashes
+/// its bytes, so the entries [reads] names are the ones checked.
+final class ModelRequestAsRead implements ModelRequestReading {
+  ModelRequestAsRead._(this.call, Iterable<EntryId> pieces)
+    : pieces = List.unmodifiable(pieces);
+
+  /// [call] checked against [request], its [ModelRequestFromPieces] entry
+  /// as the logbook holds it (null when absent), and [pieces], the entries
+  /// it names, by id. An entry absent, as one not on the call's trajectory
+  /// is, is missing. The first entry that fails, in [reads] order, is the
+  /// one named; then a text whose pieces don't join to its sha256, the
+  /// system prompt first.
+  static ModelRequestReading of(
+    ModelRequestEntryId call, {
+    required ({String kind, String body})? request,
+    required Map<EntryId, ({String kind, String body})> pieces,
+  }) {
+    final id = call.request;
+    if (request == null) return ModelRequestEntryMissing._(id);
+    if (request.kind != ModelRequestFromPieces.kind) {
+      return ModelRequestEntryOfWrongKind._(id);
+    }
+    final ModelRequestFromPieces named;
+    try {
+      named = ModelRequestFromPieces.fromJson(JsonObject.decode(request.body));
+    } on FormatException {
+      return ModelRequestEntryUnreadable._(id);
+    }
+
+    final systemPromptTexts = <String>[];
+    final requestTexts = <String>[];
+    final refused =
+        _readPieces(named.systemPrompt, pieces, systemPromptTexts) ??
+        _readPieces(named.request, pieces, requestTexts);
+    if (refused != null) return refused;
+    if (named.systemPrompt.join(systemPromptTexts) is! Ran<String>) {
+      return ModelRequestTextDoesNotMatchHash._(
+        id,
+        TextOfModelRequest.systemPrompt,
+      );
+    }
+    if (named.request.join(requestTexts) is! Ran<String>) {
+      return ModelRequestTextDoesNotMatchHash._(id, TextOfModelRequest.request);
+    }
+    return ModelRequestAsRead._(call, [
+      ...named.systemPrompt.pieces,
+      ...named.request.pieces,
+    ]);
+  }
+
+  /// Adds the text of each of [text]'s pieces, read from [pieces], to
+  /// [texts] in order; the refusal naming the first that fails, or null.
+  static ModelRequestNotAsNamed? _readPieces(
+    TextFromPieces text,
+    Map<EntryId, ({String kind, String body})> pieces,
+    List<String> texts,
+  ) {
+    for (final piece in text.pieces) {
+      final entry = pieces[piece];
+      if (entry == null) return ModelRequestEntryMissing._(piece);
+      if (entry.kind != ModelRequestPiece.kind) {
+        return ModelRequestEntryOfWrongKind._(piece);
+      }
+      try {
+        texts.add(
+          ModelRequestPiece.fromJson(JsonObject.decode(entry.body)).text,
+        );
+      } on FormatException {
+        return ModelRequestEntryUnreadable._(piece);
+      }
+    }
+    return null;
+  }
+
+  /// The call, whose request entry was read.
+  final ModelRequestEntryId call;
+
+  /// The pieces read: the system prompt's, then the request's, in order.
+  final List<EntryId> pieces;
+
+  /// The entries the model driver may read: the request, then [pieces],
+  /// each once, in that order.
+  Set<EntryId> get reads => {call.request, ...pieces};
+}
+
+/// A model call refused because an entry it names, [entry], is not as
+/// named. It names ids only, never what an entry holds.
+sealed class ModelRequestNotAsNamed extends DenialReason
+    implements ModelRequestReading {
+  const ModelRequestNotAsNamed();
+
+  /// The request or piece entry that failed.
+  EntryId get entry;
+}
+
+/// [entry] is not in the logbook, or not on the call's trajectory.
+final class ModelRequestEntryMissing extends ModelRequestNotAsNamed {
+  const ModelRequestEntryMissing._(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names is missing';
+}
+
+/// [entry] is not of the kind the model request needs there.
+final class ModelRequestEntryOfWrongKind extends ModelRequestNotAsNamed {
+  const ModelRequestEntryOfWrongKind._(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names is not of its kind';
+}
+
+/// [entry] is of its kind, but its body can't be read as one.
+final class ModelRequestEntryUnreadable extends ModelRequestNotAsNamed {
+  const ModelRequestEntryUnreadable._(this.entry);
+
+  @override
+  final EntryId entry;
+
+  @override
+  String get why => 'an entry the model request names can not be read';
+}
+
+/// The [text] that the request entry [entry] names doesn't join, from its
+/// pieces, to the sha256 it names.
+final class ModelRequestTextDoesNotMatchHash extends ModelRequestNotAsNamed {
+  const ModelRequestTextDoesNotMatchHash._(this.entry, this.text);
+
+  @override
+  final EntryId entry;
+
+  final TextOfModelRequest text;
+
+  @override
+  String get why => 'a model request text does not match its hash';
+}
