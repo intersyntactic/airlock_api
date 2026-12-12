@@ -246,6 +246,8 @@ final class ModelRequestAsRead implements ModelRequestReading {
     final second = first < 0 ? -1 : bytes.indexOf(0x0a, first + 1);
     if (second < 0) return null;
     try {
+      // The previous line is decoded only to refuse bytes that aren't UTF-8.
+      utf8.decode(Uint8List.sublistView(bytes, first + 1, second));
       return (
         kind: utf8.decode(Uint8List.sublistView(bytes, 0, first)),
         body: utf8.decode(Uint8List.sublistView(bytes, second + 1)),

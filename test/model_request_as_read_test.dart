@@ -101,6 +101,11 @@ void main() {
       0xff,
       0xfe,
     ]);
+    final previousNotUtf8 = Uint8List.fromList([
+      ...utf8.encode('model-request-piece\n'),
+      0xff,
+      ...utf8.encode('\n{"text": " Now."}'),
+    ]);
     final missingRequest = namingLast(pieceSaying(' Now.'));
     final requestOfWrongKind = namingLast(
       pieceSaying(' Now.'),
@@ -153,6 +158,12 @@ void main() {
         namingLast(notUtf8).call,
         namingLast(notUtf8).entries,
         idOfStored(notUtf8),
+        ModelRequestEntryUnreadable,
+      ),
+      (
+        namingLast(previousNotUtf8).call,
+        namingLast(previousNotUtf8).entries,
+        idOfStored(previousNotUtf8),
         ModelRequestEntryUnreadable,
       ),
       (

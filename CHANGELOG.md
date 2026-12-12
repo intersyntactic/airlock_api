@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.40.0 (unreleased)
+## 0.40.0
 
 Breaking. An allowed model call lists the entries its driver may read,
 checked before it is allowed, and a reply can be refused when its
