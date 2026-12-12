@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.40.0 (unreleased)
+
+Breaking: a new case of the sealed `DenialReason`.
+
+- `HopsSpent(spentAt:)`: a reply refused because the trajectory's count
+  of hops left is zero. `spentAt` is the entry where the count reached
+  zero, the first entry recording 0 since it was last above 0; a later
+  entry that inherits 0 doesn't move it. Written as
+  `{"hopsSpent": {"spentAt": <hex>}}`.
+
 ## 0.39.0
 
 Breaking. The airlock can deny an entry it did not decide, so the outcome

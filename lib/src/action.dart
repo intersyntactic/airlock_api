@@ -822,6 +822,22 @@ final class WaitsOn extends DenialReason {
       'once it has';
 }
 
+/// A reply refused because the trajectory's count of hops left is zero.
+/// [spentAt] is the entry where the count reached zero: the first entry
+/// recording 0 since the count was last above 0. A later entry that
+/// inherits 0 doesn't move it, so only a person's stamp, which lifts the
+/// count, can lead to a new [spentAt].
+final class HopsSpent extends DenialReason {
+  const HopsSpent({required this.spentAt});
+
+  final EntryId spentAt;
+
+  @override
+  String get why =>
+      'no hops left on this conversation; a person must speak before it '
+      'replies again';
+}
+
 /// The rules allowed it, but what they granted can't be bound to it or
 /// sent, so nothing is. Each case's [why] is fixed text: it names nothing
 /// from the grant, since the model is told it.

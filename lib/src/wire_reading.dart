@@ -450,6 +450,11 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       allow: _entryId(json, 'allow', at),
     );
   }),
+  (_DenialCase.hopsSpent, final body) => _at('$field.hopsSpent', () {
+    final json = _object('$field.hopsSpent', body);
+    _exactly('$field.hopsSpent', json, const {'spentAt'});
+    return HopsSpent(spentAt: _entryId(json, 'spentAt', '$field.hopsSpent'));
+  }),
   (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
   (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
   (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
@@ -469,6 +474,7 @@ enum _DenialCase implements _WireCase {
   unreadableRules(),
   mayHaveRunBefore(),
   waitsOn(),
+  hopsSpent(),
   refusedByRules(),
   refusedByPerson();
 

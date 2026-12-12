@@ -942,6 +942,7 @@ void main() {
       const ReplyDoesNotFitEndpoint(),
       const NoDriverForReplyEndpoint(),
       NoRowCovers(rules: rules),
+      HopsSpent(spentAt: admission),
       const RefusedByPerson('stopped'),
     ]) {
       final d = decide(
@@ -958,6 +959,9 @@ void main() {
       if (back.reason case NoModelDriverForSignIn(:final signIn)) {
         expect(signIn, sonnet.signIn);
         expect(back.why, isNot(contains(signIn.name)));
+      }
+      if (back.reason case HopsSpent(:final spentAt)) {
+        expect(spentAt, admission);
       }
     }
   });

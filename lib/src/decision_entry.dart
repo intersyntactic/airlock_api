@@ -547,6 +547,9 @@ Object? _denialToJson(DenialReason reason) => switch (reason) {
       'allow': allow.hex,
     },
   },
+  HopsSpent(:final spentAt) => {
+    'hopsSpent': {'spentAt': spentAt.hex},
+  },
   NoModelDriverForSignIn(:final signIn) => {
     'noModelDriverForSignIn': {'signIn': signIn.name},
   },
