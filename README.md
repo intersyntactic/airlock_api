@@ -111,19 +111,22 @@ while (result is Action<ExecResult>) {
   order and the sha256 of its UTF-8 bytes), and `builtFrom`, the messages they
   were drawn from. `TextFromPieces.join` checks the joined text against its
   hash.
-- `AskTheModel` (proposed as `model`) takes a `ModelCallNamingRequestEntry`:
-  the `ModelRequestFromPieces` entry, and nothing else. The loop names no
+- `AskTheModel` (proposed as `model`) takes a `ModelRequestEntryId`: the
+  `ModelRequestFromPieces` entry, and nothing else. The loop names no
   sign-in, model or effort.
-- Before allowing it, the airlock reads the request and its pieces from the
-  trajectory's own chain and checks them with `ModelRequestAsRead.of`,
-  which gives a `ModelRequestAsRead` for `GrantModelCall(request:)`, or a
-  `ModelRequestNotAsNamed` to refuse with: an entry missing, of another
-  kind, or unreadable, or a text not matching its sha256. A refusal names
-  entry ids, never what they hold. The allow's head lists the request,
-  then the system prompt's pieces, then the request's, as its `reads`:
-  the only entries its driver may read. Every other allow reads none.
-- `Allow.toCallTheModel(granted)` carries what the call goes out as, a
-  `CallSettingsGranted`, kept as `grantedCall`:
+- To allow it, the airlock reads the request and its pieces from the
+  trajectory's own chain and hands their bytes, as the logbook stores
+  them, to `GrantModelCall(settings, entries:)`. Deciding checks them
+  against the call with `ModelRequestAsRead.of`, naming each entry by the
+  sha256 of its bytes, never by an id passed in. An entry missing, of
+  another kind, or unreadable, or a text not matching its sha256, denies
+  the call with a `ModelRequestNotAsNamed`, which names entry ids, never
+  what they hold. Entries the request doesn't name are ignored.
+- `AllowedModelCall` holds the checked `ModelRequestAsRead`. Its head lists
+  the request, then the system prompt's pieces, then the request's, each
+  once, as its `reads`: the only entries its driver may read. Every other
+  allow reads none. Its `granted` is what the call goes out as, a
+  `CallSettingsGranted`, kept as `granted`:
   - `CallGoesAsStartingModel`: no one has chosen, so it goes as the rules'
     starting model, at the model's own default effort.
   - `CallGoesAsChoice`: it goes as the person's newest allowed choice, at

@@ -488,10 +488,9 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       final at = '$field.modelRequestTextDoesNotMatchHash';
       final json = _object(at, body);
       _exactly(at, json, const {'entry', 'text'});
-      final text = json.string('text');
       return ModelRequestTextDoesNotMatchHash._(
         _entryId(json, 'entry', at),
-        TextOfModelRequest.values.where((t) => t.name == text).firstOrNull ??
+        TextOfModelRequest.values.asNameMap()[json.string('text')] ??
             (throw FormatException('$at.text: not a text of a model request')),
       );
     },

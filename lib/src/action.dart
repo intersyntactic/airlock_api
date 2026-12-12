@@ -499,11 +499,13 @@ final class WebFetch {
 /// choice names, or the rules' starting model when there is none.
 ///
 /// To decide it, the airlock reads the [ModelRequestFromPieces] and each
-/// of its pieces from this trajectory's own chain and checks them with
-/// [ModelRequestAsRead.of]: any entry missing, on another chain, of
-/// another kind or unreadable, or a text not joining to its sha256, denies
-/// the call as a [ModelRequestNotAsNamed]. The allow lists those entries as
-/// its [Allow.reads], the only entries its driver may read. The whole
+/// of its pieces from this trajectory's own chain and hands their stored
+/// bytes over in [GrantModelCall.entries]. Deciding checks them against
+/// the call with [ModelRequestAsRead.of], naming each entry by its bytes:
+/// any entry missing, on another chain, of another kind or unreadable, or
+/// a text not joining to its sha256, denies the call as a
+/// [ModelRequestNotAsNamed]. The allow lists those entries as its
+/// [Allow.reads], the only entries its driver may read. The whole
 /// [ModelReply] is the outcome, written once.
 final class AskTheModel extends Program<ModelRequestEntryId, ModelReply> {
   const AskTheModel();

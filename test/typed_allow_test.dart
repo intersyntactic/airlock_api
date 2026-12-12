@@ -32,37 +32,45 @@ final claudeCodeDriver = DriverName.parse('claude-code-driver')!;
 final notes = FileText(RelativePath('notes.txt'), 'the secret text');
 final git = ProgramName.parse('git')!;
 final downloads = Origin.parse('https://downloads.example')!;
-final modelCall = ModelRequestEntryId(
-  request: fixtureEntryId('a model request'),
-);
 final modelEntries = modelRequestOf(['You are terse.'], ['Say hi.', ' Now.']);
+final modelCall = modelEntries.call;
 final modelRead = ModelRequestAsRead.of(
   modelCall,
-  request: modelEntries.request,
-  pieces: modelEntries.pieces,
+  modelEntries.entries,
 ) as ModelRequestAsRead; // cast-ok: its entries are as named
 
-/// One refusal of each kind, of [modelCall] with one entry spoiled: the
-/// request, or its last piece (null for missing).
+/// One refusal of each kind: a request missing, of another kind, or
+/// unreadable; a piece missing; and a text not matching its hash.
 List<ModelRequestNotAsNamed> modelRequestRefusals() {
-  final last = modelEntries.requestPieces.last;
-  final kept = modelEntries.pieces[last];
-  ModelRequestNotAsNamed spoiled(StoredEntry? request, StoredEntry? lastPiece) {
-    final pieces = {...modelEntries.pieces}..remove(last);
-    if (lastPiece != null) pieces[last] = lastPiece;
-    return ModelRequestAsRead.of(modelCall, request: request, pieces: pieces)
-        as ModelRequestNotAsNamed; // cast-ok: each one is spoiled
-  }
-
+  final system = pieceSaying('You are terse.');
+  final hi = pieceSaying('Say hi.');
+  ModelRequestNotAsNamed refused(
+    ({ModelRequestEntryId call, Uint8List request}) named,
+    List<Uint8List> pieces,
+  ) =>
+      ModelRequestAsRead.of(named.call, [named.request, ...pieces])
+          as ModelRequestNotAsNamed; // cast-ok: each one is spoiled
+  ({ModelRequestEntryId call, Uint8List request}) naming({
+    String requestText = 'Say hi.',
+    String kind = ModelRequestFromPieces.kind,
+  }) => requestNaming(
+    systemPrompt: [system],
+    systemPromptText: 'You are terse.',
+    request: [hi],
+    requestText: requestText,
+    kind: kind,
+  );
+  final unreadable = storedEntry(ModelRequestFromPieces.kind, '[]');
   return [
-    spoiled(null, kept),
-    spoiled(modelEntries.request, null),
-    spoiled((kind: 'other', body: '{}'), kept),
-    spoiled(modelEntries.request, (kind: 'model-request-piece', body: '[]')),
-    spoiled(modelEntries.request, (
-      kind: 'model-request-piece',
-      body: '{"text": " Later."}',
-    )),
+    ModelRequestAsRead.of(naming().call, [system, hi])
+        as ModelRequestNotAsNamed, // cast-ok: its request is missing
+    refused(naming(kind: 'other'), [system, hi]),
+    refused((
+      call: ModelRequestEntryId(request: idOfStored(unreadable)),
+      request: unreadable,
+    ), []),
+    refused(naming(), [system]),
+    refused(naming(requestText: 'Say bye.'), [system, hi]),
   ];
 }
 
@@ -189,7 +197,7 @@ AirlockDecisionOnAction decide(
       model ??
       GrantModelCall(
         CallGoesAsStartingModel(sonnet, rules: rules),
-        request: modelRead,
+        entries: modelEntries.entries,
       ),
   onReply: (_) => GrantReply(signIn: hart, by: byRow),
 );
@@ -1052,14 +1060,24 @@ void main() {
       }
     });
 
-    test("a grant read for another call is denied as that call's request "
-        'missing', () {
-      final other = ModelRequestEntryId(request: fixtureEntryId('another'));
-      final d = decide(proposalOf(Program.askTheModel, other)).decision;
-      expect(switch (d) {
+    test("a decided call reads only its own call's entries", () {
+      final other = modelRequestOf(['You are verbose.'], ['Say bye.']);
+      final settings = CallGoesAsStartingModel(sonnet, rules: rules);
+      Decision decidedWith(List<Uint8List> entries) => decide(
+        proposalOf(Program.askTheModel, modelCall),
+        model: GrantModelCall(settings, entries: entries),
+      ).decision;
+
+      // Handed another call's entries too, it lists only its own.
+      expect(switch (decidedWith([...other.entries, ...modelEntries.entries])) {
+        final AllowedModelCall allow => allow.reads,
+        _ => null,
+      }, modelRead.reads);
+      // Handed only another call's entries, its own request is missing.
+      expect(switch (decidedWith(other.entries)) {
         Deny(reason: ModelRequestEntryMissing(:final entry)) => entry,
         _ => null,
-      }, other.request);
+      }, modelCall.request);
     });
 
     test('a head that reads what its case does not is refused', () {
@@ -1425,7 +1443,7 @@ void main() {
       final allow =
           decide(
                 proposalOf(Program.askTheModel, modelCall),
-                model: GrantModelCall(settings, request: modelRead),
+                model: GrantModelCall(settings, entries: modelEntries.entries),
               ).decision
               as AllowedModelCall; // cast-ok: decided granting
       await allow.carryOut(hands);

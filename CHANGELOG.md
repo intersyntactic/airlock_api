@@ -13,10 +13,15 @@ is_conversation_vocabulary ^0.10.0 and is_web_request_vocabulary ^0.8.0.
   other allow, none. The head ends with an empty line. A model allow
   read back whose head doesn't read its request first, or another allow
   whose head reads anything, is refused.
-- `ModelRequestAsRead.of(call, request:, pieces:)` checks a model call's
-  entries, as the airlock read them from the call's own trajectory (it
-  names no trajectory), and gives either a `ModelRequestAsRead` or a
-  `ModelRequestNotAsNamed` naming the first entry that failed:
+- `ModelRequestAsRead.of(call, stored)` checks a model call's entries,
+  each the bytes the logbook stores (`<kind>`, `<previous>`, then the
+  body), as the airlock read them from the call's own trajectory (it
+  names no trajectory). It names each entry by the sha256 of its bytes,
+  never by an id passed in, and ignores entries the request doesn't
+  name. It gives either a `ModelRequestAsRead`, holding the pieces each
+  once, or a `ModelRequestNotAsNamed` naming the first entry that failed
+  (bytes that don't split into kind, previous and body, or aren't UTF-8,
+  are unreadable):
   `ModelRequestEntryMissing`, `ModelRequestEntryOfWrongKind`,
   `ModelRequestEntryUnreadable`, or `ModelRequestTextDoesNotMatchHash`
   with which `TextOfModelRequest` it was. Each is a `DenialReason` with
@@ -24,10 +29,12 @@ is_conversation_vocabulary ^0.10.0 and is_web_request_vocabulary ^0.8.0.
   `{"modelRequestEntryMissing": {"entry": <hex>}}` and so on, and
   `{"modelRequestTextDoesNotMatchHash": {"entry": <hex>, "text":
   "systemPrompt" | "request"}}`.
-- `GrantModelCall` takes `request:`, the `ModelRequestAsRead`. A grant
-  read for another call than the one decided is denied as that call's
-  request missing. `AllowedModelCall.request` holds it; `call` is now a
-  getter.
+- `GrantModelCall(settings, entries:)` takes the stored bytes, and
+  deciding checks them against the call it decides, so an allow is only
+  ever made from entries checked against its own call. Nothing outside
+  this package can make an allow from a `ModelRequestAsRead`; one read
+  back from a decision is as the airlock recorded it.
+  `AllowedModelCall.request` holds it; `call` is now a getter.
 - `HopsSpent(spentAt:)`: a reply refused because the trajectory's count
   of hops left is zero. `spentAt` is the entry where the count reached
   zero, the first entry recording 0 since it was last above 0; a later

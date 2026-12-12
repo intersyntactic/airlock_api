@@ -1,130 +1,197 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
-import 'package:is_content_id/is_content_id.dart' show ObjectId;
-import 'package:is_shapes/is_shapes.dart' show EntryId;
-import 'package:is_shapes/testing.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
 
 void main() {
-  final call = ModelRequestEntryId(request: fixtureEntryId('a model request'));
-  final entries = modelRequestOf(
+  final asked = modelRequestOf(
     ['You are terse.'],
     ['Say hi.', ' The secret is 42.'],
   );
-  final systemPiece = entries.systemPromptPieces.single;
-  final secondPiece = entries.requestPieces[1];
+  final system = pieceSaying('You are terse.', previous: 'system');
+  final hi = pieceSaying('Say hi.', previous: 'hi');
 
-  ModelRequestReading of({
-    StoredEntry? request,
-    bool requestMissing = false,
-    Map<EntryId, StoredEntry?> replacing = const {},
-  }) => ModelRequestAsRead.of(
-    call,
-    request: requestMissing ? null : request ?? entries.request,
-    pieces: {
-      for (final MapEntry(:key, :value) in entries.pieces.entries)
-        if (!replacing.containsKey(key))
-          key: value
-        else if (replacing[key] case final StoredEntry replaced)
-          key: replaced,
-    },
-  );
+  /// A request whose system prompt is [system] and whose request is [hi]
+  /// then [last], whose text is [lastText], hashed as that text; with
+  /// every entry it names.
+  ({ModelRequestEntryId call, List<Uint8List> entries}) namingLast(
+    Uint8List last, {
+    String lastText = ' Now.',
+    String kind = ModelRequestFromPieces.kind,
+  }) {
+    final named = requestNaming(
+      systemPrompt: [system],
+      systemPromptText: 'You are terse.',
+      request: [hi, last],
+      requestText: 'Say hi.$lastText',
+      kind: kind,
+    );
+    return (call: named.call, entries: [named.request, system, hi, last]);
+  }
 
-  StoredEntry pieceSaying(String text) =>
-      (kind: ModelRequestPiece.kind, body: jsonEncode({'text': text}));
+  ModelRequestNotAsNamed refused(
+    ModelRequestEntryId call,
+    Iterable<Uint8List> entries,
+  ) =>
+      ModelRequestAsRead.of(call, entries)
+          as ModelRequestNotAsNamed; // cast-ok: each one here refuses
 
   test('a request read as named lists the request, then the system '
       "prompt's pieces, then the request's", () {
-    final read = of() as ModelRequestAsRead; // cast-ok: read as named
-    expect(read.call.request, call.request);
+    final read = ModelRequestAsRead.of(
+      asked.call,
+      asked.entries,
+    ) as ModelRequestAsRead; // cast-ok: read as named
+    expect(read.call.request, asked.call.request);
     expect(read.reads.toList(), [
-      call.request,
-      ...entries.systemPromptPieces,
-      ...entries.requestPieces,
+      asked.call.request,
+      ...asked.systemPromptPieces,
+      ...asked.requestPieces,
     ]);
   });
 
+  test('an entry the request does not name is not listed', () {
+    final extra = storedEntry('model-request-piece', '{"text": "spare"}');
+    final read = ModelRequestAsRead.of(asked.call, [
+      ...asked.entries,
+      extra,
+    ]) as ModelRequestAsRead; // cast-ok: read as named
+    expect(read.reads, isNot(contains(idOfStored(extra))));
+    expect(read.reads.length, 4);
+  });
+
+  test("bytes filed under another entry's id are never checked as it", () {
+    // The request names a harmless piece; what is handed over is another
+    // piece's bytes. Its id is worked out from its bytes, so the harmless
+    // piece is missing and the other is never read.
+    final harmless = pieceSaying(' Now.', previous: 'harmless');
+    final secret = pieceSaying(' The secret.', previous: 'harmless');
+    final named = namingLast(harmless);
+    final swapped = [...named.entries.take(3), secret];
+    final refusal = refused(named.call, swapped);
+    expect(refusal, isA<ModelRequestEntryMissing>());
+    expect(refusal.entry, idOfStored(harmless));
+  });
+
   test('a piece named twice is listed once, as its head reads it back', () {
-    final hi = fixtureEntryId('hi');
-    TextFromPieces sayingHi() =>
-        TextFromPieces(pieces: [hi], sha256: ObjectId.of(utf8.encode('Hi.')));
-    final named = ModelRequestFromPieces(
-      systemPrompt: sayingHi(),
-      request: sayingHi(),
+    final once = pieceSaying('Hi.');
+    final named = requestNaming(
+      systemPrompt: [once],
+      systemPromptText: 'Hi.',
+      request: [once],
+      requestText: 'Hi.',
     );
-    final read = ModelRequestAsRead.of(
-      call,
-      request: (
-        kind: ModelRequestFromPieces.kind,
-        body: jsonEncode(named.toJson()),
-      ),
-      pieces: {hi: pieceSaying('Hi.')},
-    ) as ModelRequestAsRead; // cast-ok: read as named
-    expect(read.pieces, [hi]);
-    expect(read.reads.toList(), [call.request, hi]);
+    final read = ModelRequestAsRead.of(named.call, [
+      named.request,
+      once,
+    ]) as ModelRequestAsRead; // cast-ok: read as named
+    expect(read.pieces, [idOfStored(once)]);
+    expect(read.reads.toList(), [named.call.request, idOfStored(once)]);
   });
 
   test('each way an entry fails names that entry, and only it', () {
-    for (final (reading, failed, kind) in [
-      (of(requestMissing: true), call.request, ModelRequestEntryMissing),
+    final wrongKind = storedEntry('model-request', '{"text": " Now."}');
+    final badJson = storedEntry('model-request-piece', '{"text": 1}');
+    final noLines = Uint8List.fromList(utf8.encode('one line only'));
+    final notUtf8 = Uint8List.fromList([
+      ...utf8.encode('model-request-piece\nbefore\n'),
+      0xff,
+      0xfe,
+    ]);
+    final missingRequest = namingLast(pieceSaying(' Now.'));
+    final requestOfWrongKind = namingLast(
+      pieceSaying(' Now.'),
+      kind: 'model-request-piece',
+    );
+    final unreadableRequest = (
+      call: ModelRequestEntryId(
+        request: idOfStored(storedEntry('model-request', 'not json')),
+      ),
+      entries: [storedEntry('model-request', 'not json')],
+    );
+    for (final (call, entries, failed, kind) in [
       (
-        of(replacing: {secondPiece: null}),
-        secondPiece,
+        missingRequest.call,
+        missingRequest.entries.skip(1),
+        missingRequest.call.request,
         ModelRequestEntryMissing,
       ),
       (
-        of(request: (kind: 'model-request-piece', body: entries.request.body)),
-        call.request,
+        requestOfWrongKind.call,
+        requestOfWrongKind.entries,
+        requestOfWrongKind.call.request,
         ModelRequestEntryOfWrongKind,
       ),
       (
-        of(
-          replacing: {
-            systemPiece: (kind: 'model-request', body: '{"text": "x"}'),
-          },
-        ),
-        systemPiece,
+        unreadableRequest.call,
+        unreadableRequest.entries,
+        unreadableRequest.call.request,
+        ModelRequestEntryUnreadable,
+      ),
+      (
+        namingLast(wrongKind).call,
+        namingLast(wrongKind).entries,
+        idOfStored(wrongKind),
         ModelRequestEntryOfWrongKind,
       ),
       (
-        of(request: (kind: 'model-request', body: 'not json')),
-        call.request,
+        namingLast(badJson).call,
+        namingLast(badJson).entries,
+        idOfStored(badJson),
         ModelRequestEntryUnreadable,
       ),
       (
-        of(
-          replacing: {
-            secondPiece: (kind: 'model-request-piece', body: '{"text": 1}'),
-          },
-        ),
-        secondPiece,
+        namingLast(noLines).call,
+        namingLast(noLines).entries,
+        idOfStored(noLines),
         ModelRequestEntryUnreadable,
       ),
       (
-        of(replacing: {secondPiece: pieceSaying(' The secret is 43.')}),
-        call.request,
+        namingLast(notUtf8).call,
+        namingLast(notUtf8).entries,
+        idOfStored(notUtf8),
+        ModelRequestEntryUnreadable,
+      ),
+      (
+        namingLast(pieceSaying(' Now.'), lastText: ' Later.').call,
+        namingLast(pieceSaying(' Now.'), lastText: ' Later.').entries,
+        namingLast(pieceSaying(' Now.'), lastText: ' Later.').call.request,
         ModelRequestTextDoesNotMatchHash,
       ),
     ]) {
-      final refused =
-          reading as ModelRequestNotAsNamed; // cast-ok: each case refuses
-      expect(refused.runtimeType, kind, reason: '$failed');
-      expect(refused.entry, failed, reason: '$kind');
+      final refusal = refused(call, entries);
+      expect(refusal.runtimeType, kind, reason: '$failed');
+      expect(refusal.entry, failed, reason: '$kind');
     }
   });
 
+  test('a piece missing from the entries is missing', () {
+    final last = pieceSaying(' Now.');
+    final named = namingLast(last);
+    final refusal = refused(named.call, named.entries.take(3));
+    expect(refusal, isA<ModelRequestEntryMissing>());
+    expect(refusal.entry, idOfStored(last));
+  });
+
   test('a text that does not match its hash says which text', () {
+    final wrongSystem = requestNaming(
+      systemPrompt: [system],
+      systemPromptText: 'You are verbose.',
+      request: [hi],
+      requestText: 'Say hi.',
+    );
     expect(
-      (of(replacing: {systemPiece: pieceSaying('You are verbose.')})
+      (refused(wrongSystem.call, [wrongSystem.request, system, hi])
               as ModelRequestTextDoesNotMatchHash) // cast-ok: it refuses
           .text,
       TextOfModelRequest.systemPrompt,
     );
+    final wrongRequest = namingLast(pieceSaying(' Now.'), lastText: ' Later.');
     expect(
-      (of(replacing: {secondPiece: pieceSaying(' The secret is 43.')})
+      (refused(wrongRequest.call, wrongRequest.entries)
               as ModelRequestTextDoesNotMatchHash) // cast-ok: it refuses
           .text,
       TextOfModelRequest.request,
@@ -132,26 +199,31 @@ void main() {
   });
 
   test('the first entry to fail, in reads order, is the one named', () {
-    final refused = of(
-      replacing: {systemPiece: (kind: 'other', body: '{}'), secondPiece: null},
-    ) as ModelRequestNotAsNamed; // cast-ok: it refuses
-    expect(refused.entry, systemPiece);
+    final badSystem = storedEntry('other', '{}');
+    final last = pieceSaying(' Now.');
+    final named = requestNaming(
+      systemPrompt: [badSystem],
+      systemPromptText: 'You are terse.',
+      request: [hi, last],
+      requestText: 'Say hi. Now.',
+    );
+    // The last piece is missing too, but the system prompt's comes first.
+    final refusal = refused(named.call, [named.request, badSystem, hi]);
+    expect(refusal.entry, idOfStored(badSystem));
   });
 
   test("a refusal's words never hold what an entry holds", () {
-    for (final reading in [
-      of(replacing: {secondPiece: null}),
-      of(replacing: {secondPiece: pieceSaying(' The secret is 43.')}),
-      of(
-        replacing: {
-          secondPiece: (kind: 'model-request-piece', body: '{"text": 1}'),
-        },
+    final secret = pieceSaying(' The secret is 42.');
+    for (final refusal in [
+      refused(namingLast(secret).call, namingLast(secret).entries.take(3)),
+      refused(
+        namingLast(secret, lastText: ' The secret is 43.').call,
+        namingLast(secret, lastText: ' The secret is 43.').entries,
       ),
     ]) {
-      final why = (reading as ModelRequestNotAsNamed).why; // cast-ok: refuses
-      expect(why, isNot(contains('secret')));
-      expect(why, isNot(contains('42')));
-      expect(why, isNot(contains(secondPiece.hex)));
+      expect(refusal.why, isNot(contains('secret')));
+      expect(refusal.why, isNot(contains('42')));
+      expect(refusal.why, isNot(contains(idOfStored(secret).hex)));
     }
   });
 }

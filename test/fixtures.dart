@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:is_airlock_api/is_airlock_api.dart'
     show
         AllowedByRow,
         GrantedReplyThroughDriver,
+        ModelRequestEntryId,
         ModelRequestFromPieces,
         ModelRequestPiece,
         TextFromPieces;
@@ -29,48 +31,79 @@ final addressed = AllowHead(
   reads: const {},
 );
 
-/// A logbook entry as the airlock's reader gives it back.
-typedef StoredEntry = ({String kind, String body});
+/// An entry of [kind] holding [body], as the logbook stores it: its kind,
+/// the entry before it (named by [previous]), then the body.
+Uint8List storedEntry(String kind, String body, {String previous = 'before'}) =>
+    utf8.encode('$kind\n${fixtureEntryId(previous).hex}\n$body');
+
+/// [stored]'s id, as the logbook names it: the sha256 of its bytes.
+EntryId idOfStored(Uint8List stored) =>
+    EntryId.parse(ObjectId.of(stored).hex)!; // same digest
+
+/// A model request piece holding [text], after the entry named [previous].
+Uint8List pieceSaying(String text, {String previous = 'before'}) => storedEntry(
+  ModelRequestPiece.kind,
+  jsonEncode(ModelRequestPiece(text).toJson()),
+  previous: previous,
+);
+
+/// A model request naming [systemPrompt] and [request], piece entries as
+/// stored, each text's sha256 that of [systemPromptText] and
+/// [requestText], stored as [kind]; and the call that names it.
+({ModelRequestEntryId call, Uint8List request}) requestNaming({
+  required List<Uint8List> systemPrompt,
+  required String systemPromptText,
+  required List<Uint8List> request,
+  required String requestText,
+  String kind = ModelRequestFromPieces.kind,
+}) {
+  TextFromPieces textOf(List<Uint8List> pieces, String text) => TextFromPieces(
+    pieces: [for (final piece in pieces) idOfStored(piece)],
+    sha256: ObjectId.of(utf8.encode(text)),
+  );
+  final stored = storedEntry(
+    kind,
+    jsonEncode(
+      ModelRequestFromPieces(
+        systemPrompt: textOf(systemPrompt, systemPromptText),
+        request: textOf(request, requestText),
+      ).toJson(),
+    ),
+  );
+  return (
+    call: ModelRequestEntryId(request: idOfStored(stored)),
+    request: stored,
+  );
+}
 
 /// A model request whose system prompt is [systemPrompt] and whose request
-/// is [request], one piece entry per string, as the logbook keeps them:
-/// its entry, each piece's entry by id, and each text's piece ids in order.
+/// is [request], one piece entry per string, all stored as the logbook
+/// stores them: the call, every entry (the request first), and each text's
+/// piece ids in order.
 ({
-  StoredEntry request,
-  Map<EntryId, StoredEntry> pieces,
+  ModelRequestEntryId call,
+  List<Uint8List> entries,
   List<EntryId> systemPromptPieces,
   List<EntryId> requestPieces,
 })
 modelRequestOf(List<String> systemPrompt, List<String> request) {
-  final pieces = <EntryId, StoredEntry>{};
-  TextFromPieces textOf(String part, List<String> texts) {
-    final ids = <EntryId>[];
-    for (final (i, text) in texts.indexed) {
-      final id = fixtureEntryId('$part piece $i');
-      pieces[id] = (
-        kind: ModelRequestPiece.kind,
-        body: jsonEncode(ModelRequestPiece(text).toJson()),
-      );
-      ids.add(id);
-    }
-    return TextFromPieces(
-      pieces: ids,
-      sha256: ObjectId.of(utf8.encode(texts.join())),
-    );
-  }
-
-  final named = ModelRequestFromPieces(
-    systemPrompt: textOf('system prompt', systemPrompt),
-    request: textOf('request', request),
+  List<Uint8List> piecesOf(String part, List<String> texts) => [
+    for (final (i, text) in texts.indexed)
+      pieceSaying(text, previous: '$part piece $i'),
+  ];
+  final systemPromptPieces = piecesOf('system prompt', systemPrompt);
+  final requestPieces = piecesOf('request', request);
+  final named = requestNaming(
+    systemPrompt: systemPromptPieces,
+    systemPromptText: systemPrompt.join(),
+    request: requestPieces,
+    requestText: request.join(),
   );
   return (
-    request: (
-      kind: ModelRequestFromPieces.kind,
-      body: jsonEncode(named.toJson()),
-    ),
-    pieces: pieces,
-    systemPromptPieces: named.systemPrompt.pieces,
-    requestPieces: named.request.pieces,
+    call: named.call,
+    entries: [named.request, ...systemPromptPieces, ...requestPieces],
+    systemPromptPieces: [for (final p in systemPromptPieces) idOfStored(p)],
+    requestPieces: [for (final p in requestPieces) idOfStored(p)],
   );
 }
 

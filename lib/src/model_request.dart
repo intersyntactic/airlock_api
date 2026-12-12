@@ -170,29 +170,43 @@ sealed class ModelRequestReading {}
 
 /// A model call whose [ModelRequestFromPieces] entry and every piece it
 /// names were read, each of its kind and readable, and each text joining
-/// to its sha256: what an [AllowedModelCall] is made from.
+/// to its sha256: what an [AllowedModelCall] holds.
 ///
-/// It holds ids only. The caller reads the entries through a reader that
+/// It holds ids only, each worked out from the bytes it was checked
+/// against, so the entries [reads] names are the ones checked. Only [of]
+/// checks: one read back from a decision is as the airlock recorded it,
+/// and nothing outside this library can build an allow from one. It names
+/// no trajectory: the caller reads the entries through a reader that
 /// already checks they are on the call's own trajectory (the airlock's
-/// `EntryIndex.entryOn`), so it names no trajectory. An entry's id hashes
-/// its bytes, so the entries [reads] names are the ones checked.
+/// `EntryIndex.entryOn`).
 final class ModelRequestAsRead implements ModelRequestReading {
   ModelRequestAsRead._(this.call, Iterable<EntryId> pieces)
     : pieces = List.unmodifiable(pieces.toSet());
 
-  /// [call] checked against [request], its [ModelRequestFromPieces] entry
-  /// as the logbook holds it (null when absent), and [pieces], the entries
-  /// it names, by id. An entry absent, as one not on the call's trajectory
-  /// is, is missing. The first entry that fails, in [reads] order, is the
-  /// one named; then a text whose pieces don't join to its sha256, the
-  /// system prompt first.
+  /// [call] checked against [stored], entries as the logbook stores them
+  /// (`<kind>`, `<previous>`, then the body), each named by [ObjectId.of]
+  /// its bytes, never by an id passed in. The request is the entry named
+  /// [ModelRequestEntryId.request], and each piece the entry its id names;
+  /// one not among [stored], as one not on the call's trajectory is, is
+  /// missing. Bytes that don't split into those three, or aren't UTF-8,
+  /// are unreadable. Entries the request doesn't name are ignored. The
+  /// first entry that fails, in [reads] order, is the one named; then a
+  /// text whose pieces don't join to its sha256, the system prompt first.
   static ModelRequestReading of(
-    ModelRequestEntryId call, {
-    required ({String kind, String body})? request,
-    required Map<EntryId, ({String kind, String body})> pieces,
-  }) {
+    ModelRequestEntryId call,
+    Iterable<Uint8List> stored,
+  ) {
+    final byId = {
+      for (final bytes in stored)
+        EntryId.parse(ObjectId.of(bytes).hex)!: // same digest
+        _kindAndBody(
+          bytes,
+        ),
+    };
     final id = call.request;
-    if (request == null) return ModelRequestEntryMissing._(id);
+    if (!byId.containsKey(id)) return ModelRequestEntryMissing._(id);
+    final request = byId[id];
+    if (request == null) return ModelRequestEntryUnreadable._(id);
     if (request.kind != ModelRequestFromPieces.kind) {
       return ModelRequestEntryOfWrongKind._(id);
     }
@@ -206,8 +220,8 @@ final class ModelRequestAsRead implements ModelRequestReading {
     final systemPromptTexts = <String>[];
     final requestTexts = <String>[];
     final refused =
-        _readPieces(named.systemPrompt, pieces, systemPromptTexts) ??
-        _readPieces(named.request, pieces, requestTexts);
+        _readPieces(named.systemPrompt, byId, systemPromptTexts) ??
+        _readPieces(named.request, byId, requestTexts);
     if (refused != null) return refused;
     if (named.systemPrompt.join(systemPromptTexts) is! Ran<String>) {
       return ModelRequestTextDoesNotMatchHash._(
@@ -224,16 +238,35 @@ final class ModelRequestAsRead implements ModelRequestReading {
     ]);
   }
 
-  /// Adds the text of each of [text]'s pieces, read from [pieces], to
-  /// [texts] in order; the refusal naming the first that fails, or null.
+  /// [bytes] as the logbook stores an entry, split into its kind and body;
+  /// null when they don't split into kind, previous and body, or aren't
+  /// UTF-8.
+  static ({String kind, String body})? _kindAndBody(Uint8List bytes) {
+    final first = bytes.indexOf(0x0a);
+    final second = first < 0 ? -1 : bytes.indexOf(0x0a, first + 1);
+    if (second < 0) return null;
+    try {
+      return (
+        kind: utf8.decode(Uint8List.sublistView(bytes, 0, first)),
+        body: utf8.decode(Uint8List.sublistView(bytes, second + 1)),
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Adds the text of each of [text]'s pieces, read from [byId] (a null
+  /// value is unreadable), to [texts] in order; the refusal naming the
+  /// first that fails, or null.
   static ModelRequestNotAsNamed? _readPieces(
     TextFromPieces text,
-    Map<EntryId, ({String kind, String body})> pieces,
+    Map<EntryId, ({String kind, String body})?> byId,
     List<String> texts,
   ) {
     for (final piece in text.pieces) {
-      final entry = pieces[piece];
-      if (entry == null) return ModelRequestEntryMissing._(piece);
+      if (!byId.containsKey(piece)) return ModelRequestEntryMissing._(piece);
+      final entry = byId[piece];
+      if (entry == null) return ModelRequestEntryUnreadable._(piece);
       if (entry.kind != ModelRequestPiece.kind) {
         return ModelRequestEntryOfWrongKind._(piece);
       }
