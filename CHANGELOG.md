@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.40.0
+
+Breaking. An allowed model call lists the entries its driver may read,
+checked before it is allowed, and a reply can be refused when its
+trajectory's hops are spent. Moves to is_logbook_format ^0.6.0,
+is_conversation_vocabulary ^0.10.0 and is_web_request_vocabulary ^0.8.0.
+
+- Every allow's head carries `reads` (is_logbook_format 0.6.0), from the
+  new `Allow.reads`: for an `AllowedModelCall`, the request entry, then
+  the system prompt's pieces, then the request's, each once; for every
+  other allow, none. The head ends with an empty line. A model allow
+  read back whose head doesn't read its request first, or another allow
+  whose head reads anything, is refused.
+- `ModelRequestAsRead.of(call, stored)` checks a model call's entries,
+  each the bytes the logbook stores (`<kind>`, `<previous>`, then the
+  body), as the airlock read them from the call's own trajectory (it
+  names no trajectory). It names each entry by the sha256 of its bytes,
+  never by an id passed in, and ignores entries the request doesn't
+  name. It gives either a `ModelRequestAsRead`, holding the pieces each
+  once, or a `ModelRequestNotAsNamed` naming the first entry that failed
+  (bytes that don't split into kind, previous and body, or aren't UTF-8,
+  are unreadable):
+  `ModelRequestEntryMissing`, `ModelRequestEntryOfWrongKind`,
+  `ModelRequestEntryUnreadable`, or `ModelRequestTextDoesNotMatchHash`
+  with which `TextOfModelRequest` it was. Each is a `DenialReason` with
+  fixed words, naming ids only, written as
+  `{"modelRequestEntryMissing": {"entry": <hex>}}` and so on, and
+  `{"modelRequestTextDoesNotMatchHash": {"entry": <hex>, "text":
+  "systemPrompt" | "request"}}`.
+- `GrantModelCall(settings, entries:)` takes the stored bytes, and
+  deciding checks them against the call it decides, so an allow is only
+  ever made from entries checked against its own call. Nothing outside
+  this package can make an allow from a `ModelRequestAsRead`; one read
+  back from a decision is as the airlock recorded it.
+  `AllowedModelCall.request` holds it; `call` is now a getter.
+- `HopsSpent(spentAt:)`: a reply refused because the trajectory's count
+  of hops left is zero. `spentAt` is the entry where the count reached
+  zero, the first entry recording 0 since it was last above 0; a later
+  entry that inherits 0 doesn't move it. Written as
+  `{"hopsSpent": {"spentAt": <hex>}}`.
+- New cases of the sealed `DenialReason` (`HopsSpent` and the
+  `ModelRequestNotAsNamed` family) and of is_logbook_format's
+  `WriteRefusal` stop a switch over every case compiling until it names
+  them.
+
 ## 0.39.0
 
 Breaking. The airlock can deny an entry it did not decide, so the outcome

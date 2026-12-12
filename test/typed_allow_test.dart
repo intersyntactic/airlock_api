@@ -32,9 +32,48 @@ final claudeCodeDriver = DriverName.parse('claude-code-driver')!;
 final notes = FileText(RelativePath('notes.txt'), 'the secret text');
 final git = ProgramName.parse('git')!;
 final downloads = Origin.parse('https://downloads.example')!;
-final modelCall = ModelRequestEntryId(
-  request: fixtureEntryId('a model request'),
-);
+final modelEntries = modelRequestOf(['You are terse.'], ['Say hi.', ' Now.']);
+final modelCall = modelEntries.call;
+final modelRead = ModelRequestAsRead.of(
+  modelCall,
+  modelEntries.entries,
+) as ModelRequestAsRead; // cast-ok: its entries are as named
+
+/// One refusal of each kind: a request missing, of another kind, or
+/// unreadable; a piece missing; and a text not matching its hash.
+List<ModelRequestNotAsNamed> modelRequestRefusals() {
+  final system = pieceSaying('You are terse.');
+  final hi = pieceSaying('Say hi.');
+  ModelRequestNotAsNamed refused(
+    ({ModelRequestEntryId call, Uint8List request}) named,
+    List<Uint8List> pieces,
+  ) =>
+      ModelRequestAsRead.of(named.call, [named.request, ...pieces])
+          as ModelRequestNotAsNamed; // cast-ok: each one is spoiled
+  ({ModelRequestEntryId call, Uint8List request}) naming({
+    String requestText = 'Say hi.',
+    String kind = ModelRequestFromPieces.kind,
+  }) => requestNaming(
+    systemPrompt: [system],
+    systemPromptText: 'You are terse.',
+    request: [hi],
+    requestText: requestText,
+    kind: kind,
+  );
+  final unreadable = storedEntry(ModelRequestFromPieces.kind, '[]');
+  return [
+    ModelRequestAsRead.of(naming().call, [system, hi])
+        as ModelRequestNotAsNamed, // cast-ok: its request is missing
+    refused(naming(kind: 'other'), [system, hi]),
+    refused((
+      call: ModelRequestEntryId(request: idOfStored(unreadable)),
+      request: unreadable,
+    ), []),
+    refused(naming(), [system]),
+    refused(naming(requestText: 'Say bye.'), [system, hi]),
+  ];
+}
+
 final content = ReplyContent(text: ReplyText.parse('done')!);
 
 final teamsEndpoint = RepliesUnderWebAddress(
@@ -155,7 +194,11 @@ AirlockDecisionOnAction decide(
         by: AllowedByPerson(),
       ),
   onModelCall: (_) =>
-      model ?? GrantModelCall(CallGoesAsStartingModel(sonnet, rules: rules)),
+      model ??
+      GrantModelCall(
+        CallGoesAsStartingModel(sonnet, rules: rules),
+        entries: modelEntries.entries,
+      ),
   onReply: (_) => GrantReply(signIn: hart, by: byRow),
 );
 
@@ -206,7 +249,11 @@ Uint8List rewritten(
     utf8.decode(parsed.rest),
   ) as Map<String, Object?>; // cast-ok: a test reads back the object it wrote
   return DecisionBody(parsed.proposal, switch ((parsed.head, driver)) {
-    (final AllowHead head, final driver?) => AllowHead(driver, head.validUntil),
+    (final AllowHead head, final driver?) => AllowHead(
+      driver,
+      head.validUntil,
+      reads: head.reads.toSet(),
+    ),
     (final head, _) => head,
   }, utf8.encode('${jsonEncode({...json, 'decision': decision})}\n')).encode();
 }
@@ -942,6 +989,8 @@ void main() {
       const ReplyDoesNotFitEndpoint(),
       const NoDriverForReplyEndpoint(),
       NoRowCovers(rules: rules),
+      HopsSpent(spentAt: admission),
+      ...modelRequestRefusals(),
       const RefusedByPerson('stopped'),
     ]) {
       final d = decide(
@@ -959,7 +1008,118 @@ void main() {
         expect(signIn, sonnet.signIn);
         expect(back.why, isNot(contains(signIn.name)));
       }
+      if (back.reason case HopsSpent(:final spentAt)) {
+        expect(spentAt, admission);
+      }
+      if ((back.reason, reason) case (
+        final ModelRequestNotAsNamed read,
+        final ModelRequestNotAsNamed written,
+      )) {
+        expect(read.entry, written.entry);
+      }
+      if ((back.reason, reason) case (
+        ModelRequestTextDoesNotMatchHash(text: final read),
+        ModelRequestTextDoesNotMatchHash(text: final written),
+      )) {
+        expect(read, written);
+      }
     }
+  });
+
+  group("a model call's reads", () {
+    test('its head reads the request, then the system prompt, then the '
+        'request pieces', () {
+      final body = decide(proposalOf(Program.askTheModel, modelCall))
+          .toEntryBody();
+      final head =
+          DecisionBody.parse(body)!.head
+              as AllowHead; // cast-ok: decided granting
+      expect(
+        [for (final id in head.reads) id.hex],
+        [
+          modelCall.request.hex,
+          for (final id in modelEntries.systemPromptPieces) id.hex,
+          for (final id in modelEntries.requestPieces) id.hex,
+        ],
+      );
+      final back =
+          historyOf(body).decision
+              as AllowedModelCall; // cast-ok: decided granting
+      expect(back.reads, modelRead.reads);
+      expect(back.call.request, modelCall.request);
+    });
+
+    test('every other allow reads nothing', () {
+      for (final proposal in eachCase()) {
+        final decision = decide(proposal).decision;
+        if (decision case final Allow<Object> allow
+            when allow is! AllowedModelCall) {
+          expect(allow.reads, isEmpty, reason: allow.runtimeType.toString());
+          expect(allow.addressedTo.reads, isEmpty);
+        }
+      }
+    });
+
+    test("a decided call reads only its own call's entries", () {
+      final other = modelRequestOf(['You are verbose.'], ['Say bye.']);
+      final settings = CallGoesAsStartingModel(sonnet, rules: rules);
+      Decision decidedWith(List<Uint8List> entries) => decide(
+        proposalOf(Program.askTheModel, modelCall),
+        model: GrantModelCall(settings, entries: entries),
+      ).decision;
+
+      // Handed another call's entries too, it lists only its own.
+      expect(switch (decidedWith([...other.entries, ...modelEntries.entries])) {
+        final AllowedModelCall allow => allow.reads,
+        _ => null,
+      }, modelRead.reads);
+      // Handed only another call's entries, its own request is missing.
+      expect(switch (decidedWith(other.entries)) {
+        Deny(reason: ModelRequestEntryMissing(:final entry)) => entry,
+        _ => null,
+      }, modelCall.request);
+    });
+
+    test('a head that reads what its case does not is refused', () {
+      final model = decide(proposalOf(Program.askTheModel, modelCall));
+      final write = decide(proposalOf(Program.write, notes));
+      Uint8List withReads(AirlockDecisionOnAction d, Set<ObjectId> reads) {
+        final parsed = DecisionBody.parse(d.toEntryBody())!;
+        final head = parsed.head as AllowHead; // cast-ok: decided granting
+        return DecisionBody(
+          parsed.proposal,
+          AllowHead(head.driver, head.validUntil, reads: reads),
+          parsed.rest,
+        ).encode();
+      }
+
+      final piece = ObjectId.parse(modelEntries.requestPieces.first.hex)!;
+      expect(
+        whyNot(withReads(write, {piece})),
+        'decided.decision.write: only a model call reads entries',
+      );
+      expect(
+        whyNot(withReads(model, {piece})),
+        'decided.decision.model: its head does not read its request first',
+      );
+      expect(
+        whyNot(withReads(model, {})),
+        'decided.decision.model: its head does not read its request first',
+      );
+    });
+
+    test("a refused call's words name no piece's text", () {
+      for (final reason in modelRequestRefusals()) {
+        final d = decide(
+          proposalOf(Program.askTheModel, modelCall),
+          model: Refuse(reason),
+        );
+        for (final said in [d.describe(), (d.decision as Deny).why]) {
+          expect(said, isNot(contains('Say hi')));
+          expect(said, isNot(contains('terse')));
+        }
+      }
+    });
   });
 
   test('a program argument cannot forge a driver line', () {
@@ -1283,7 +1443,7 @@ void main() {
       final allow =
           decide(
                 proposalOf(Program.askTheModel, modelCall),
-                model: GrantModelCall(settings),
+                model: GrantModelCall(settings, entries: modelEntries.entries),
               ).decision
               as AllowedModelCall; // cast-ok: decided granting
       await allow.carryOut(hands);

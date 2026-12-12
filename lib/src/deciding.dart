@@ -250,19 +250,24 @@ final class ProposalToDecide implements ReadToDecide {
       },
       CallsTheModel(:final call) => switch (onModelCall(reach)) {
         Refuse(:final reason, :final reliedOn) => deny(reason, reliedOn),
-        GrantModelCall(:final settings, :final reliedOn) =>
-          switch (modelDriverOf(settings.settings.signIn)) {
-            final driver? => AllowedModelCall._(
-              call,
-              settings,
-              driver: driver,
-              validUntil: validUntil,
-              reliedOn: reliedOn,
-            ),
-            null => deny(
-              NoModelDriverForSignIn(settings.settings.signIn),
-              reliedOn,
-            ),
+        GrantModelCall(:final settings, :final entries, :final reliedOn) =>
+          switch (ModelRequestAsRead.of(call, entries)) {
+            final ModelRequestNotAsNamed refused => deny(refused, reliedOn),
+            final ModelRequestAsRead request => switch (modelDriverOf(
+              settings.settings.signIn,
+            )) {
+              final driver? => AllowedModelCall._(
+                request,
+                settings,
+                driver: driver,
+                validUntil: validUntil,
+                reliedOn: reliedOn,
+              ),
+              null => deny(
+                NoModelDriverForSignIn(settings.settings.signIn),
+                reliedOn,
+              ),
+            },
           },
       },
       RepliesToOwnConversation(:final content) => switch (trajectory.reply) {
@@ -570,11 +575,22 @@ final class GrantFetch implements FetchRuling {
 }
 
 /// A model call allowed to go out as [settings], which say what let it
-/// through.
+/// through, with [entries], what the airlock read for it. Deciding checks
+/// them against the call with [ModelRequestAsRead.of]; a call whose
+/// entries are not as named is denied with the [ModelRequestNotAsNamed]
+/// it gives.
 final class GrantModelCall implements ModelCallRuling {
-  const GrantModelCall(this.settings, {this.reliedOn = const []});
+  GrantModelCall(
+    this.settings, {
+    required Iterable<Uint8List> entries,
+    this.reliedOn = const [],
+  }) : entries = List.unmodifiable(entries);
 
   final CallSettingsGranted settings;
+
+  /// The request entry and its pieces, each as the logbook stores it, read
+  /// from the call's own trajectory. Others are ignored.
+  final List<Uint8List> entries;
 
   @override
   final List<EntryId> reliedOn;

@@ -62,6 +62,9 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
   final (kind, value) = _soleCase(raw, field, _AllowCase.values);
   final at = '$field.${kind.name}';
   return _at(at, () {
+    if (kind != _AllowCase.model && head.reads.isNotEmpty) {
+      throw FormatException('$at: only a model call reads entries');
+    }
     final json = _object(at, value);
     void exactly(Set<String> keys) {
       _exactly(at, json, keys);
@@ -201,8 +204,20 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
         );
       case _AllowCase.model:
         exactly(const {'request', 'granted', 'reliedOn'});
+        final request = _entryId(json, 'request', at);
+        final reads = [
+          for (final id in head.reads) EntryId.parse(id.hex)!, // same digest
+        ];
+        if (reads.firstOrNull != request) {
+          throw FormatException(
+            '$at: its head does not read its request first',
+          );
+        }
         return AllowedModelCall._(
-          ModelRequestEntryId(request: _entryId(json, 'request', at)),
+          ModelRequestAsRead._(
+            ModelRequestEntryId(request: request),
+            reads.skip(1),
+          ),
           _callSettingsFromJson(json.raw('granted'), '$at.granted'),
           driver: driverOf(ModelDriver.named(head.driver)),
           validUntil: validUntil,
@@ -450,11 +465,48 @@ DenialReason _denialFromJson(Object? raw, String field) => switch (_soleCase(
       allow: _entryId(json, 'allow', at),
     );
   }),
+  (_DenialCase.hopsSpent, final body) => _at('$field.hopsSpent', () {
+    final json = _object('$field.hopsSpent', body);
+    _exactly('$field.hopsSpent', json, const {'spentAt'});
+    return HopsSpent(spentAt: _entryId(json, 'spentAt', '$field.hopsSpent'));
+  }),
+  (_DenialCase.modelRequestEntryMissing, final body) =>
+    ModelRequestEntryMissing._(
+      _modelRequestEntry(body, '$field.modelRequestEntryMissing'),
+    ),
+  (_DenialCase.modelRequestEntryOfWrongKind, final body) =>
+    ModelRequestEntryOfWrongKind._(
+      _modelRequestEntry(body, '$field.modelRequestEntryOfWrongKind'),
+    ),
+  (_DenialCase.modelRequestEntryUnreadable, final body) =>
+    ModelRequestEntryUnreadable._(
+      _modelRequestEntry(body, '$field.modelRequestEntryUnreadable'),
+    ),
+  (_DenialCase.modelRequestTextDoesNotMatchHash, final body) => _at(
+    '$field.modelRequestTextDoesNotMatchHash',
+    () {
+      final at = '$field.modelRequestTextDoesNotMatchHash';
+      final json = _object(at, body);
+      _exactly(at, json, const {'entry', 'text'});
+      return ModelRequestTextDoesNotMatchHash._(
+        _entryId(json, 'entry', at),
+        TextOfModelRequest.values.asNameMap()[json.string('text')] ??
+            (throw FormatException('$at.text: not a text of a model request')),
+      );
+    },
+  ),
   (_DenialCase.refusedByRules, final String why) => RefusedByRules(why),
   (_DenialCase.refusedByPerson, final String why) => RefusedByPerson(why),
   (_DenialCase.refusedByRules || _DenialCase.refusedByPerson, _) =>
     throw FormatException('$field: its words are not a string'),
 };
+
+/// The `entry` of a model request refusal's [body], at [at].
+EntryId _modelRequestEntry(Object? body, String at) => _at(at, () {
+  final json = _object(at, body);
+  _exactly(at, json, const {'entry'});
+  return _entryId(json, 'entry', at);
+});
 
 /// The cases [_denialFromJson] reads.
 enum _DenialCase implements _WireCase {
@@ -469,6 +521,11 @@ enum _DenialCase implements _WireCase {
   unreadableRules(),
   mayHaveRunBefore(),
   waitsOn(),
+  hopsSpent(),
+  modelRequestEntryMissing(),
+  modelRequestEntryOfWrongKind(),
+  modelRequestEntryUnreadable(),
+  modelRequestTextDoesNotMatchHash(),
   refusedByRules(),
   refusedByPerson();
 
