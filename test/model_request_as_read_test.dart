@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:is_airlock_api/is_airlock_api.dart';
+import 'package:is_content_id/is_content_id.dart' show ObjectId;
 import 'package:is_shapes/is_shapes.dart' show EntryId;
 import 'package:is_shapes/testing.dart';
 import 'package:test/test.dart';
@@ -44,6 +45,26 @@ void main() {
       ...entries.systemPromptPieces,
       ...entries.requestPieces,
     ]);
+  });
+
+  test('a piece named twice is listed once, as its head reads it back', () {
+    final hi = fixtureEntryId('hi');
+    TextFromPieces sayingHi() =>
+        TextFromPieces(pieces: [hi], sha256: ObjectId.of(utf8.encode('Hi.')));
+    final named = ModelRequestFromPieces(
+      systemPrompt: sayingHi(),
+      request: sayingHi(),
+    );
+    final read = ModelRequestAsRead.of(
+      call,
+      request: (
+        kind: ModelRequestFromPieces.kind,
+        body: jsonEncode(named.toJson()),
+      ),
+      pieces: {hi: pieceSaying('Hi.')},
+    ) as ModelRequestAsRead; // cast-ok: read as named
+    expect(read.pieces, [hi]);
+    expect(read.reads.toList(), [call.request, hi]);
   });
 
   test('each way an entry fails names that entry, and only it', () {

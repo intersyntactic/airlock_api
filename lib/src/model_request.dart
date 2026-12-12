@@ -178,7 +178,7 @@ sealed class ModelRequestReading {}
 /// its bytes, so the entries [reads] names are the ones checked.
 final class ModelRequestAsRead implements ModelRequestReading {
   ModelRequestAsRead._(this.call, Iterable<EntryId> pieces)
-    : pieces = List.unmodifiable(pieces);
+    : pieces = List.unmodifiable(pieces.toSet());
 
   /// [call] checked against [request], its [ModelRequestFromPieces] entry
   /// as the logbook holds it (null when absent), and [pieces], the entries
@@ -251,7 +251,9 @@ final class ModelRequestAsRead implements ModelRequestReading {
   /// The call, whose request entry was read.
   final ModelRequestEntryId call;
 
-  /// The pieces read: the system prompt's, then the request's, in order.
+  /// The pieces read: the system prompt's, then the request's, in order,
+  /// each once, so a decision read back from its head's `reads` holds the
+  /// same list.
   final List<EntryId> pieces;
 
   /// The entries the model driver may read: the request, then [pieces],
