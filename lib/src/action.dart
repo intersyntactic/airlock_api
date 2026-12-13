@@ -196,7 +196,7 @@ sealed class Program<I, O extends Object> {
   Reach reachOf(I input);
 
   /// The body of an [ActionProposedByAgentLoop.kind] logbook entry
-  /// proposing this program on [input] at [place].
+  /// proposing this program on [input] at [at].
   String proposal(I input, {required PlaceInTrajectory at}) => jsonEncode({
     'place': at.toJson(),
     ..._wire.program,
