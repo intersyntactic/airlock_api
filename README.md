@@ -163,10 +163,10 @@ model call, only a reply that tells the person, at `ProposedForTheReply`.
   - `Allow.by` is what let it through: an `AllowedByRow` (a row of a rules
     version), `AllowedByStartingModel` or `AllowedByPerson`. It's null when
     no rule governs the reach.
-  - `Deny.reason` is one of `NoRowCovers`, `GrantWithdrawn`,
-    `NoRulesEntry`, `UnreadableRules`, `RefusedByRules` or
-    `RefusedByPerson`. `Deny.why` is its words for the model, and
-    `Deny.by` is the `DecidedBy`.
+  - `Deny.reason` is a `DenialReason`. It is a sealed class, so its cases
+    are the list of reasons: a `switch` over it must name every one, and
+    the compiler says when a case is added. `Deny.why` is its words for
+    the model, and `Deny.by` is the `DecidedBy`.
   `reliedOn` names the logbook entries the airlock read to decide beyond
   the rules.
 - `AirlockDecisionOnAction.toEntryBody()`: a decision of every reach as the
