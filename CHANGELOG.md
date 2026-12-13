@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.41.1
+
+Moves to is_outcome_vocabulary ^0.4.0, with is_file_request_vocabulary
+^0.6.1, is_model_vocabulary ^0.7.1, is_program_request_vocabulary ^0.4.1 and
+is_web_request_vocabulary ^0.8.1, which moved with it.
+
+- A `NothingRan` or `StoppedPartway` outcome can carry an optional
+  `whatWouldFixIt`: `wait`, `changeSetup` or `changeRequest`. Any other value
+  is refused. A reader on 0.41.0 refuses an outcome that has the key.
+- `runOrFail` still reduces an outcome to `Failed(why)`, so the hint is not
+  passed on; a tool that wants it uses `run`.
+
 ## 0.41.0
 
 Breaking: moves to is_conversation_vocabulary ^0.11.0, whose types this
