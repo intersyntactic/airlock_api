@@ -1019,6 +1019,41 @@ void main() {
     expect(refusals, everyElement(isNot(contains('SENTINEL'))));
   });
 
+  test('a recorded reply whose drawn requests can not be read is refused by '
+      'their whole path, never repeating what they held', () {
+    final reply = decide(
+      proposalOf(Program.replyToOwnConversation, content, reply: toTeams),
+    );
+    final replyCase =
+        decisionJson(reply)['reply']!
+            as Map<String, Object?>; // cast-ok: as written
+    final granted =
+        replyCase['granted']! as Map<String, Object?>; // cast-ok: as written
+    final drawn =
+        (granted['drawn']! as List<Object?>).single!
+            as Map<String, Object?>; // cast-ok: as written
+    String? drawnAs(Object? newDrawn) => whyNot(
+      rewritten(reply, {
+        'reply': {
+          ...replyCase,
+          'granted': {...granted, 'drawn': newDrawn},
+        },
+      }),
+    );
+
+    final refusals = [
+      drawnAs([
+        {...drawn, 'method': 'marker-SENTINEL'},
+      ]),
+      drawnAs('marker-SENTINEL'),
+    ];
+    expect(refusals, [
+      'decided.decision.reply.granted.drawn[0].method: not a method',
+      'decided.decision.reply.granted.drawn: not a list',
+    ]);
+    expect(refusals, everyElement(isNot(contains('SENTINEL'))));
+  });
+
   test('a keep rule is recorded with its allow and reads back as granted', () {
     final fetch = decide(
       proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
