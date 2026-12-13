@@ -920,6 +920,105 @@ void main() {
     );
   });
 
+  test('a recorded allow with a web field it can not read is refused at that '
+      'field, by its whole path, never repeating what it held', () {
+    final fetch = decide(
+      proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
+    );
+    final fetchCase =
+        decisionJson(fetch)['fetch']!
+            as Map<String, Object?>; // cast-ok: as written
+    final fetchRequest =
+        fetchCase['request']! as Map<String, Object?>; // cast-ok: as written
+    final web = decide(
+      proposalOf(
+        Program.makeWebRequests,
+        ChangingRequests.of([postKeepingBytes])!,
+      ),
+    );
+    final webCase =
+        decisionJson(web)['makeWebRequests']!
+            as Map<String, Object?>; // cast-ok: as written
+    final asked =
+        (webCase['requests']! as List<Object?>).single!
+            as Map<String, Object?>; // cast-ok: as written
+    final askedRequest =
+        asked['request']! as Map<String, Object?>; // cast-ok: as written
+    Map<String, Object?> oneAsked(Map<String, Object?> changed) => {
+      'makeWebRequests': {
+        ...webCase,
+        'requests': [
+          {...asked, ...changed},
+        ],
+      },
+    };
+
+    final refusals = [
+      whyNot(
+        rewritten(fetch, {
+          'fetch': {
+            ...fetchCase,
+            'keeps': {'rule': 'marker-SENTINEL'},
+          },
+        }),
+      ),
+      whyNot(
+        rewritten(fetch, {
+          'fetch': {
+            ...fetchCase,
+            'redirects': {'rule': 'marker-SENTINEL'},
+          },
+        }),
+      ),
+      whyNot(
+        rewritten(fetch, {
+          'fetch': {
+            ...fetchCase,
+            'request': {...fetchRequest, 'keep': 'marker-SENTINEL'},
+          },
+        }),
+      ),
+      whyNot(
+        rewritten(
+          web,
+          oneAsked({
+            'keeps': {'rule': 'marker-SENTINEL'},
+          }),
+        ),
+      ),
+      whyNot(
+        rewritten(
+          web,
+          oneAsked({
+            'redirects': {'rule': 'marker-SENTINEL'},
+          }),
+        ),
+      ),
+      whyNot(
+        rewritten(
+          web,
+          oneAsked({
+            'request': {...askedRequest, 'method': 'marker-SENTINEL'},
+          }),
+        ),
+      ),
+    ];
+    expect(refusals, [
+      'decided.decision.fetch.keeps.rule: not one of `wholeBody`, '
+          '`jsonFields`',
+      'decided.decision.fetch.redirects.rule: not one of `none`, '
+          '`stayUnder`, `to`, `toAnyPublicSite`',
+      'decided.decision.fetch.request.keep: not a body to keep',
+      'decided.decision.makeWebRequests.requests[0].keeps.rule: not one of '
+          '`wholeBody`, `jsonFields`',
+      'decided.decision.makeWebRequests.requests[0].redirects.rule: not one '
+          'of `none`, `stayUnder`, `to`, `toAnyPublicSite`',
+      'decided.decision.makeWebRequests.requests[0].request.method: not a '
+          'method',
+    ]);
+    expect(refusals, everyElement(isNot(contains('SENTINEL'))));
+  });
+
   test('a keep rule is recorded with its allow and reads back as granted', () {
     final fetch = decide(
       proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),

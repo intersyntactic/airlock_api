@@ -428,12 +428,12 @@ final class FetchFromWeb extends Program<WebFetch, WebResponse> {
   Reach reachOf(WebFetch fetch) => FetchesFromWeb(fetch);
 
   @override
-  _Wire<WebFetch, WebResponse> get _wire => const _Wire(
+  _Wire<WebFetch, WebResponse> get _wire => _Wire(
     {'program': 'fetch'},
     inputToJson: _webFetchToJson,
     inputFromJson: _webFetchFromJson,
     outputToJson: encodeWebResponse,
-    outputFromJson: decodeWebResponse,
+    outputFromJson: _namingField(_fromPlain(decodeWebResponse)),
   );
 }
 
