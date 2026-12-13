@@ -263,7 +263,10 @@ enum _AllowCase implements _WireCase {
 /// decided on. A reply through a driver is refused: the web driver sends
 /// every allowed reply, and none is sent through a driver.
 GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
-  final to = decodeReplyEndpoint(json.raw('to'), '$field.to');
+  final to = _namingField(_fromPlain(decodeReplyEndpoint))(
+    json.raw('to'),
+    '$field.to',
+  );
   final asSignIn = decodeSignIn(json.raw('asSignIn'), '$field.asSignIn');
   return switch (to) {
         RepliesUnderWebAddress() => () {

@@ -457,10 +457,10 @@ final class ReplyToOwnConversation
   Reach reachOf(ReplyContent content) => RepliesToOwnConversation(content);
 
   @override
-  _Wire<ReplyContent, List<PostedMessage>> get _wire => const _Wire(
+  _Wire<ReplyContent, List<PostedMessage>> get _wire => _Wire(
     {'program': 'reply-to-own-conversation'},
     inputToJson: encodeReplyContent,
-    inputFromJson: decodeReplyContent,
+    inputFromJson: _namingField(_fromPlain(decodeReplyContent)),
     outputToJson: _postedMessagesToJson,
     outputFromJson: _postedMessagesFromJson,
   );

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.41.0
+
+Breaking: moves to is_conversation_vocabulary ^0.11.0, whose types this
+package's API carries. Move to `^0.41.0` together with it.
+
+- A reply endpoint, posted message or reply content read back from the
+  logbook is refused in is_conversation_vocabulary 0.11's wording. The
+  refusal still starts at this package's own field
+  (`<field>.to.addressPrefix.origin`), and names a sender's keys by
+  position, never by the key.
+- An address in an external system whose source isn't one of
+  `AddressSource`'s (`teams`, `slack`, `whatsapp`, `whatsapp-linked`,
+  `github`) no longer reads, so a reply endpoint naming one is refused.
+- `README.md` points at the sealed `DenialReason` for the list of deny
+  reasons, and doc references no longer dangle.
+
 ## 0.40.0
 
 Breaking. An allowed model call lists the entries its driver may read,
