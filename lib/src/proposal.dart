@@ -449,7 +449,7 @@ List<PostedMessage> _postedMessagesFromJson(Object? json, String field) =>
     switch (json) {
       final List<Object?> list => [
         for (final (i, message) in list.indexed)
-          decodePostedMessage(message, '$field[$i]'),
+          _namingField(_fromPlain(decodePostedMessage))(message, '$field[$i]'),
       ],
       _ => throw FormatException('$field: not a list'),
     };

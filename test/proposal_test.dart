@@ -146,6 +146,38 @@ void main() {
     expect(back, [posted]);
   });
 
+  test('a posted reply that does not read is refused by its field, never '
+      'by a key the sender chose', () {
+    final posted = PostedThroughDriverToAddress.answering(
+      RepliesThroughDriverToAddress(
+        AddressInExternalSystem.parse('whatsapp:61400000000@s.whatsapp.net')!,
+      ),
+      SourceMessageId.parse('3EB0C767D26A1D9B')!,
+    );
+    final program = Program.replyToOwnConversation;
+    final written = jsonEncode(program.outcomeToJson(Ran([posted])));
+    String refusal(String json) {
+      try {
+        program.outcomeFromJson(JsonValue.decode(json));
+      } on FormatException catch (e) {
+        return e.message;
+      }
+      return 'read';
+    }
+
+    final unknownSource = refusal(
+      written.replaceFirst('whatsapp:', 'test-chat:'),
+    );
+    expect(unknownSource, startsWith('output[0]'));
+    expect(unknownSource, isNot(contains('test-chat')));
+
+    final extraKey = refusal(
+      written.replaceFirst('{', '{"sendersOwnKey":1,', written.indexOf('[')),
+    );
+    expect(extraKey, startsWith('output[0]'));
+    expect(extraKey, isNot(contains('sendersOwnKey')));
+  });
+
   test('what is not a proposal is rejected', () {
     final proposal = {
       'place': [1, 0, 0],
