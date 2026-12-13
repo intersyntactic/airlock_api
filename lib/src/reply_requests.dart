@@ -275,8 +275,8 @@ abstract interface class WritesReplyContentForDriver {
   /// [content] as the messages to send, in order, each within the
   /// service's length limit. The footer joins the last piece when both
   /// fit, and is a piece of its own when they don't; it is split like the
-  /// text only when it alone is over the limit. Never
-  /// empty: the airlock refuses an empty list as [NothingRan], so nothing
-  /// is sent and the reply is never recorded as posted.
+  /// text only when it alone is over the limit. Never empty: nothing
+  /// checks the list after [draw] returns it, so an empty one would send
+  /// no message.
   List<ReplyText> draw(ReplyContent content);
 }

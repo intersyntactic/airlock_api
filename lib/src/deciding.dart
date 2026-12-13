@@ -7,7 +7,7 @@ part of 'action.dart';
 // account: only what let the action through, its rules, and what was read.
 
 /// What the airlock holds about a trajectory, read from its chain, to
-/// decide a proposal on it: its [id]; the [suit] trajectory_runner assigned
+/// decide a proposal on it: its `id`; the `suit` trajectory_runner assigned
 /// it once, which picks its file and program drivers; and where its replies
 /// go, the endpoint the docking station admitted with the writer for that
 /// endpoint's kind, null when it has none. Each is fixed for the
