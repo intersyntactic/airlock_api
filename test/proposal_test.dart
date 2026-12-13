@@ -346,11 +346,11 @@ void main() {
       ],
       [
         startsWith('input[0].method'),
-        'input[0]: carries a key not expected here',
+        'input[0]: not limited to the fields its decoder reads (1 more)',
         startsWith('input: no requests'),
         startsWith('input: not a list'),
-        'input[0]: carries a key not expected here',
-        'input[0]: carries a key not expected here',
+        'input[0]: not limited to the fields its decoder reads (1 more)',
+        'input[0]: not limited to the fields its decoder reads (1 more)',
       ],
     );
     expect(

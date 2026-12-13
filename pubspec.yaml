@@ -2,7 +2,7 @@ name: is_airlock_api
 description: >-
   The airlock's contract: the actions a tool describes, the trajectories they
   are proposed on, and the airlock that decides and records each one.
-version: 0.41.1
+version: 0.42.0
 repository: https://github.com/intersyntactic/airlock_api
 
 environment:
@@ -22,7 +22,7 @@ dependencies:
   is_shapes: ^0.8.0
   is_sign_in_vocabulary: ^0.1.4
   is_web_address_vocabulary: ^0.3.0
-  is_web_request_vocabulary: ^0.8.1
+  is_web_request_vocabulary: ^0.10.0
 
 dev_dependencies:
   analyzer: ^14.7.0

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.42.0
+
+Breaking: moves to is_web_request_vocabulary ^0.10.0, whose types this
+package's API carries. Move to `^0.42.0` together with it.
+
+- Web request fields in a proposal or a recorded allow are read by
+  is_web_request_vocabulary 0.10's decoders, from the field's own entry, so
+  a refusal names the whole path from the logbook entry down to the field
+  inside the rule (`decided.decision.fetch.keeps.rule`). Refusal wording
+  changes with it: a request carrying a key its decoder doesn't read is now
+  `not limited to the fields its decoder reads`.
+- A granted `jsonFields` keep rule can carry `morePages: true`. A body kept
+  under it then holds `@morePages`: true when the response's top object
+  holds a non-empty `@odata.nextLink`, false when it holds none. The link
+  itself is never kept.
+- A response body can be `tooLargeToRecord`: a 2xx body the driver received
+  whole and left out so the outcome fits one logbook write. The request ran,
+  so it is not `StoppedPartway`.
+- A response's `status` and a position in a JSON path read a whole number
+  written as a decimal (`404.0`, `1.0`). `"404"` and `404.5` are still
+  refused.
+
 ## 0.41.1
 
 Moves to is_outcome_vocabulary ^0.4.0, with is_file_request_vocabulary

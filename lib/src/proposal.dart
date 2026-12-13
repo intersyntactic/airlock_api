@@ -245,7 +245,7 @@ WebFetch _webFetchFromJson(Object? input, [String field = 'fetch']) {
         null => null,
         final name => decodeSignIn(name, '$field.signIn'),
       },
-      keep: decodeBodyToKeep(json.raw('keep'), '$field.keep'),
+      keep: decodeBodyToKeep(json.value('keep')),
     );
   });
 }

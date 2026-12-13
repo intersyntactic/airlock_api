@@ -13,7 +13,10 @@ ChangingRequests _requestsFromJson(Object? input, [String field = 'requests']) {
   if (input.isEmpty) throw FormatException('$field: no requests');
   final requests = [
     for (final (i, json) in input.indexed)
-      switch (decodeProposedRequest(json, '$field[$i]')) {
+      switch (_at(
+        '$field[$i]',
+        () => decodeProposedRequest(JsonValue.parse(json)),
+      )) {
         ProposedRequest(:final method) when method.changing == null =>
           throw FormatException('$field[$i].method: a GET is a fetch'),
         final request => request,
@@ -30,7 +33,8 @@ Object? _webResponsesToJson(List<WebResponse> responses) => [
 List<WebResponse> _webResponsesFromJson(Object? json, [String field = '']) =>
     switch (json) {
       final List<Object?> list => [
-        for (final (i, r) in list.indexed) decodeWebResponse(r, '$field[$i]'),
+        for (final (i, r) in list.indexed)
+          _at('$field[$i]', () => decodeWebResponse(JsonValue.parse(r))),
       ],
       _ => throw FormatException('$field: not a list'),
     };
@@ -148,14 +152,8 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
                 'keeps',
                 'by',
               });
-              final request = decodeProposedRequest(
-                one.raw('request'),
-                '$path.request',
-              );
-              final keeps = decodeResponseBodyRule(
-                one.raw('keeps'),
-                '$path.keeps',
-              );
+              final request = decodeProposedRequest(one.value('request'));
+              final keeps = decodeResponseBodyRule(one.value('keeps'));
               if (!keeps.pairsWith(request.keep)) {
                 throw FormatException(
                   '$path.keeps: can not be granted to its request',
@@ -163,10 +161,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
               }
               return (
                 request: request,
-                rule: decodeRedirectRule(
-                  one.raw('redirects'),
-                  '$path.redirects',
-                ),
+                rule: decodeRedirectRule(one.value('redirects')),
                 keeps: keeps,
                 by: _rowOrPersonRequired(one.raw('by'), '$path.by'),
               );
@@ -185,14 +180,14 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
         exactly(const {'request', 'redirects', 'keeps', 'by', 'reliedOn'});
         driverOf(WebDriver.named(head.driver));
         final fetch = _webFetchFromJson(json.raw('request'), '$at.request');
-        final keeps = decodeResponseBodyRule(json.raw('keeps'), '$at.keeps');
+        final keeps = decodeResponseBodyRule(json.value('keeps'));
         if (!keeps.pairsWith(fetch.keep)) {
           throw FormatException('$at.keeps: can not be granted to its fetch');
         }
         return AllowedFetch._(
           GrantedFetch._of(
                 fetch,
-                decodeRedirectRule(json.raw('redirects'), '$at.redirects'),
+                decodeRedirectRule(json.value('redirects')),
                 keeps,
                 _rowOrPersonRequired(json.raw('by'), '$at.by'),
               ) ??
@@ -275,8 +270,8 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
             to,
             asSignIn: asSignIn,
             drawn: [
-              for (final (i, raw) in json.list('drawn').indexed)
-                decodeProposedRequest(raw, '$field.drawn[$i]'),
+              for (final request in json.value('drawn').asList())
+                decodeProposedRequest(request),
             ],
           );
         }(),
