@@ -498,12 +498,15 @@ final class WebFetch {
 /// [AllowedModelCall], with the settings the person's newest allowed
 /// choice names, or the rules' starting model when there is none.
 ///
-/// Once allowed, the airlock reads the [ModelRequestFromPieces] and each of
-/// its pieces from this trajectory's own chain, joins each text, checks it
-/// against its sha256, and hands the driver exactly those texts. Any piece
-/// missing, on another chain, or not joining to its hash refuses the call
-/// before the driver is reached. The whole [ModelReply] is the outcome,
-/// written once.
+/// To decide it, the airlock reads the [ModelRequestFromPieces] and each
+/// of its pieces from this trajectory's own chain and hands their stored
+/// bytes over in [GrantModelCall.entries]. Deciding checks them against
+/// the call with [ModelRequestAsRead.of], naming each entry by its bytes:
+/// any entry missing, on another chain, of another kind or unreadable, or
+/// a text not joining to its sha256, denies the call as a
+/// [ModelRequestNotAsNamed]. The allow lists those entries as its
+/// [Allow.reads], the only entries its driver may read. The whole
+/// [ModelReply] is the outcome, written once.
 final class AskTheModel extends Program<ModelRequestEntryId, ModelReply> {
   const AskTheModel();
 
@@ -820,6 +823,22 @@ final class WaitsOn extends DenialReason {
   String get why =>
       'an earlier action on $target has not finished; propose this again '
       'once it has';
+}
+
+/// A reply refused because the trajectory's count of hops left is zero.
+/// [spentAt] is the entry where the count reached zero: the first entry
+/// recording 0 since the count was last above 0. A later entry that
+/// inherits 0 doesn't move it, so only a person's stamp, which lifts the
+/// count, can lead to a new [spentAt].
+final class HopsSpent extends DenialReason {
+  const HopsSpent({required this.spentAt});
+
+  final EntryId spentAt;
+
+  @override
+  String get why =>
+      'no hops left on this conversation; a person must speak before it '
+      'replies again';
 }
 
 /// The rules allowed it, but what they granted can't be bound to it or
