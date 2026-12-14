@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.1
+
+Moves to is_logbook_format ^0.9.0. Nothing in this package's API changes:
+the logbook types it uses (`AllowHead`, `DecisionBody`, `DriverHeadedBody`
+and `Kind`'s statics) keep their API across 0.6 to 0.9. `DriverHeadedBody`
+now keeps an unmodifiable copy of the bytes after its driver line, and the
+line and number readers moved inside is_logbook_format unchanged.
+
 ## 0.42.0
 
 Breaking: moves to is_web_request_vocabulary ^0.10.0, whose types this
