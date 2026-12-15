@@ -212,10 +212,7 @@ void main() {
     );
   });
 
-  test('a fetch proposal is written to the same bytes it was before the '
-      'web request vocabulary 0.2, and those bytes still read', () {
-    // What is_airlock_api 0.29.1 wrote: a loop restarting replays its own
-    // past fetch proposals, so these must keep reading.
+  test('a fetch proposal is written to these bytes, and they read back', () {
     const written =
         '{"place":[0,"reply",1],"program":"fetch","input":{"origin":'
         '"https://smba.trafficmanager.net","path":"/v3/conversations/c/'

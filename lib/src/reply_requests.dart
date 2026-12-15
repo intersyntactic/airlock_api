@@ -110,9 +110,9 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
   );
 
   /// [drawn] granted to go to [to] as [asSignIn] and be read by
-  /// [readingRule], each keeping only the fields the rule reads; null when
-  /// there are none, or one is a GET, names its own sign-in or doesn't keep
-  /// its body as text, or [GrantedRequest.under] refuses to bind it to stay
+  /// [readingRule], each keeping only the fields the rule reads, whatever
+  /// the writer asked to keep; null when there are none, or one is a GET or
+  /// names its own sign-in, or [GrantedRequest.under] refuses to bind it to stay
   /// under [to]'s prefix, which it does for any request that prefix doesn't
   /// cover.
   static GrantedReplyUnderWebAddress? of(
@@ -137,7 +137,7 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
           path: request.path,
           signIn: asSignIn,
           body: request.body,
-          keep: request.keep,
+          keep: BodyToKeep.text,
         ),
         staysUnder,
         keeps: readingRule.keeps,

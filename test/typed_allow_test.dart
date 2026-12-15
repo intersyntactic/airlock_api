@@ -1141,23 +1141,26 @@ void main() {
       );
     });
 
-    test('a Teams writer whose requests keep no text is not granted', () {
+    test('a Teams writer whose requests keep no text still has them '
+        'keep text, so the rule can read the id', () {
+      final granted = GrantedReplyUnderWebAddress.of(
+        teamsEndpoint,
+        asSignIn: hart,
+        drawn: [
+          ProposedRequest.change(
+            teams,
+            method: ChangingMethod.post,
+            path: conversation,
+            body: RequestBody(teamsMessageOf('a'), ContentType.json),
+          ),
+        ],
+        readingRule: teamsReadingRule,
+      )!;
       expect(
-        GrantedReplyUnderWebAddress.of(
-          teamsEndpoint,
-          asSignIn: hart,
-          drawn: [
-            ProposedRequest.change(
-              teams,
-              method: ChangingMethod.post,
-              path: conversation,
-              body: RequestBody(teamsMessageOf('a'), ContentType.json),
-            ),
-          ],
-          readingRule: teamsReadingRule,
-        ),
-        isNull,
+        [for (final r in granted.requests) r.proposed.keep],
+        [BodyToKeep.text],
       );
+      expect(granted.requests.single.keeps, teamsReadingRule.keeps);
     });
 
     test('a refusal the rule lists posted nothing', () {

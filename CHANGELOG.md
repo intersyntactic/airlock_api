@@ -14,9 +14,7 @@ together with is_web_request_vocabulary.
 - `GrantedReplyUnderWebAddress.of` and `GrantedReplyWithPinnedBody.of` take
   the rule, record it as `readingRule`, and grant each request
   `rule.keeps`, only the JSON fields the rule reads, in place of the whole
-  body. A Teams writer's requests must keep their body as text
-  (`keep: BodyToKeep.text`), or the reply is denied as
-  `ReplyDoesNotFitEndpoint`.
+  body. The grant keeps each body as text whatever `keep` the writer drew.
 - Each of those grants has `outcomeOf(sent)`: what the requests posted, as
   the rule reads their outcomes, each id a `PostedMessage` at the granted
   endpoint. An id that can't be one was still posted, so it stops the
