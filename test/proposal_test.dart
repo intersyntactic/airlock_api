@@ -4,7 +4,8 @@ import 'package:checked_json/checked_json.dart';
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_shapes/testing.dart';
 import 'package:is_file_request_vocabulary/is_file_request_vocabulary.dart';
-import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
+import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart'
+    hide outcomeOfProposedActionToJson, readOutcomeOfProposedAction;
 import 'package:is_program_request_vocabulary/is_program_request_vocabulary.dart';
 import 'package:is_relative_path_vocabulary/is_relative_path_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
