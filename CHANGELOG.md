@@ -18,9 +18,10 @@ together with is_web_request_vocabulary.
 - Each of those grants has `outcomeOf(sent)`: what the requests posted, as
   the rule reads their outcomes, each id a `PostedMessage` at the granted
   endpoint. An id that can't be one was still posted, so it stops the
-  outcome partway, named in `why` when printable, keeping the messages
-  read before it. A pinned-body reply's id must be all ASCII letters,
-  digits, `.`, `_` or `-`; a Teams id may hold `:`.
+  outcome partway, named in `why` when printable, and keeps every other
+  message it read, later ones included. A pinned-body reply's id must be all
+  ASCII letters, digits, `.`, `_` or `-`, and not `.` or `..`; a Teams id may
+  hold `:`.
 - The logbook records the rule in a reply's grant as `readingRule`, and a
   recorded reply without one, or with one that doesn't read, is refused.
 - A program is proposed as `{"program": "run", "executable": …}`, and an

@@ -264,7 +264,8 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
   /// What [sent], the outcome of each of [requests] in order, posted:
   /// [readingRule]'s reading, each id it read a message posted to [to].
   /// An id is taken only when it is all `A`-`Z`, `a`-`z`, `0`-`9`, `.`,
-  /// `_` or `-`; any other stops it partway naming the id, since that
+  /// `_` or `-`, and not `.` or `..`; any other stops it partway naming the
+  /// id, since that
   /// message was posted but its id can't be trusted to name it.
   Outcome<List<PostedMessage>> outcomeOf(List<Outcome<WebResponse>> sent) =>
       _postedMessages(
@@ -278,13 +279,15 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
       );
 }
 
-/// The characters a pinned-body reply's message id may hold: those Slack's
-/// `ts` uses, which a module can put back into an address unescaped.
-final _pinnedBodyMessageId = RegExp(r'^[A-Za-z0-9._-]+$');
+/// A pinned-body reply's message id: only the characters Slack's `ts` uses,
+/// and never `.` or `..` alone, since a module can put it back into an
+/// address unescaped, where those name a directory.
+final _pinnedBodyMessageId = RegExp(r'^(?!\.{1,2}$)[A-Za-z0-9._-]+$');
 
 /// [created] with each id turned into a message by [posted]. An id [posted]
 /// refuses (null) was still posted, so it turns [Ran] into [StoppedPartway]
-/// and is named in `why`; [NothingRan] passes through.
+/// and is named in `why`, and every other message read is kept; a `done`
+/// that can't be told stays null; [NothingRan] passes through.
 Outcome<List<PostedMessage>> _postedMessages(
   Outcome<List<CreatedId>> created,
   PostedMessage? Function(CreatedId id) posted,
@@ -298,11 +301,17 @@ Outcome<List<PostedMessage>> _postedMessages(
     case Ran(:final output):
       (ids, why, whatWouldFixIt) = (output, null, null);
     case StoppedPartway(
-      :final done,
+      done: null,
       why: final stopped,
       whatWouldFixIt: final fix,
     ):
-      (ids, why, whatWouldFixIt) = (done ?? const [], stopped, fix);
+      return StoppedPartway(why: stopped, done: null, whatWouldFixIt: fix);
+    case StoppedPartway(
+      :final done?,
+      why: final stopped,
+      whatWouldFixIt: final fix,
+    ):
+      (ids, why, whatWouldFixIt) = (done, stopped, fix);
   }
   final messages = <PostedMessage>[];
   final refused = <String>[];

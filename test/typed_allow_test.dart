@@ -1212,22 +1212,33 @@ void main() {
     });
 
     test('a pinned-body id outside letters, digits, `.`, `_` and `-` '
-        'stops partway naming it, keeping the ids before it', () {
+        'stops partway naming it, keeping every other message read', () {
       final outcome = slack.outcomeOf([
         ok('{"ok":true,"ts":"1.1"}'),
         ok('{"ok":true,"ts":"1:2"}'),
+        ok('{"ok":true,"ts":"1.3"}'),
       ]);
       expect(
         outcome,
         isA<StoppedPartway<List<PostedMessage>>>()
             .having((s) => s.done, 'done', [
-              PostedWithPinnedBodyFields.answering(
-                slackEndpoint,
-                ServerAssignedMessageId.parse('1.1')!,
-              ),
+              for (final ts in ['1.1', '1.3'])
+                PostedWithPinnedBodyFields.answering(
+                  slackEndpoint,
+                  ServerAssignedMessageId.parse(ts)!,
+                ),
             ])
             .having((s) => s.why, 'why', contains('"1:2"')),
       );
+      for (final directory in ['.', '..']) {
+        expect(
+          slack.outcomeOf([ok('{"ok":true,"ts":"$directory"}')]),
+          isA<StoppedPartway<List<PostedMessage>>>()
+              .having((s) => s.done, 'done', isEmpty)
+              .having((s) => s.why, 'why', contains('"$directory"')),
+          reason: '$directory names a directory in an address',
+        );
+      }
       final unprintable = slack.outcomeOf([ok('{"ok":true,"ts":"a\\u202eb"}')]);
       expect(
         unprintable,
