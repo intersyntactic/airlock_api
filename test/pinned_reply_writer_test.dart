@@ -1,12 +1,13 @@
 import 'package:checked_json/checked_json.dart';
 import 'package:is_airlock_api/is_airlock_api.dart';
 import 'package:is_conversation_vocabulary/is_conversation_vocabulary.dart';
-import 'package:is_outcome_vocabulary/is_outcome_vocabulary.dart';
 import 'package:is_shapes/is_shapes.dart';
 import 'package:is_shapes/testing.dart';
 import 'package:is_web_address_vocabulary/is_web_address_vocabulary.dart';
 import 'package:is_web_request_vocabulary/is_web_request_vocabulary.dart';
 import 'package:test/test.dart';
+
+import 'fixtures.dart' show slackReadingRule;
 
 /// A pinned-body writer as a module outside this package would write one,
 /// from the public library alone: it draws text, never a request.
@@ -27,8 +28,7 @@ final class _OnePiece implements WritesPinnedBodyReplyRequests {
   ) => [content.text];
 
   @override
-  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
-      const NothingRan('not read here');
+  CreationReadingRule get readingRule => slackReadingRule;
 }
 
 void main() {

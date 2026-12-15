@@ -346,7 +346,7 @@ final class Executable extends Program<Args, ExecResult> {
 
   @override
   _Wire<Args, ExecResult> get _wire => _Wire(
-    {'program': 'start', 'executable': program.value},
+    {'program': 'run', 'executable': program.value},
     inputToJson: (args) => args.toJson(),
     inputFromJson: _namingField(_fromPlain(Args.fromJson)),
     outputToJson: (result) => result.toJson(),

@@ -440,7 +440,7 @@ Object? _decisionToJson(Decision decision) {
       'write': {'file': file.toJson(), ...by(allowedBy), ...reliedOn()},
     },
     AllowedStart(:final program, :final args, by: final allowedBy) => {
-      'start': {
+      'run': {
         'program': program.value,
         'args': args.toJson(),
         ...by(allowedBy),
@@ -494,11 +494,13 @@ Object? _grantedReplyToJson(GrantedReply granted) => {
   'to': encodeReplyEndpoint(granted.to),
   'asSignIn': encodeSignIn(granted.asSignIn),
   ...switch (granted) {
-    GrantedReplyUnderWebAddress(:final _drawn) => {
+    GrantedReplyUnderWebAddress(:final _drawn, :final readingRule) => {
       'drawn': [for (final r in _drawn) encodeProposedRequest(r)],
+      'readingRule': readingRule.toJson(),
     },
-    GrantedReplyWithPinnedBody(:final _pieces) => {
+    GrantedReplyWithPinnedBody(:final _pieces, :final readingRule) => {
       'pieces': [for (final p in _pieces) p.value],
+      'readingRule': readingRule.toJson(),
     },
     GrantedReplyThroughDriver(:final pieces) => {
       'pieces': [for (final p in pieces) p.value],

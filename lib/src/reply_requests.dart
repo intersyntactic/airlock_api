@@ -1,9 +1,9 @@
 part of 'action.dart';
 
 /// Writes the web requests that post a reply to an endpoint of kind [E],
-/// one whose address confines the conversation, such as Teams', and reads
-/// back what each one posted. Pure: it holds no secret and sends nothing, so
-/// the web requests driver knows nothing of the chat service.
+/// one whose address confines the conversation, such as Teams', and says
+/// how their responses are read. Pure: it holds no secret and sends
+/// nothing, so the web requests driver knows nothing of the chat service.
 ///
 /// The airlock decides on the whole [ReplyContent], its footer included,
 /// and on the endpoint. Every request [draw] writes must be at an address
@@ -12,7 +12,7 @@ part of 'action.dart';
 /// split into messages the service will take is this writer's, so one reply
 /// may be several requests, sent in order.
 ///
-/// [posted] returns the id the service gave the message, never a
+/// [readingRule] reads only the id the service gave each message, never a
 /// [PostedMessage]: that is made from the endpoint the airlock granted, so
 /// the logbook's conversation is the grant's, never the writer's.
 ///
@@ -35,17 +35,16 @@ abstract interface class WritesReplyRequests<E extends RepliesUnderWebAddress> {
     ReplyContent content,
   );
 
-  /// What one of [draw]'s requests posted, read from its [response]: [Ran]
-  /// with the id the service gave the message; [NothingRan] only when the
-  /// response itself says nothing posted, such as a 4xx, with its error as
-  /// `why`; [StoppedPartway] with `done` null when it can't be told, such as
-  /// a 5xx or a body that won't parse, since the message may have posted.
-  Outcome<ServerAssignedMessageId> posted(WebResponse response);
+  /// How the responses to [draw]'s requests are read: which answers mean
+  /// the service refused and posted nothing, such as Teams' 4xx, and where
+  /// a response names the message it posted. The grant records it, so the
+  /// decision says how its reply is read.
+  CreationReadingRule get readingRule;
 }
 
 /// Splits a reply to an endpoint that takes every reply at one address and
 /// names the conversation in the body, such as Slack's, into the text of
-/// each message, and reads back what each one posted.
+/// each message, and says how their responses are read.
 ///
 /// It writes no request. The airlock builds each one: a POST to the
 /// endpoint's origin and path whose body is the endpoint's
@@ -74,13 +73,11 @@ abstract interface class WritesPinnedBodyReplyRequests {
     ReplyContent content,
   );
 
-  /// What one of the airlock's requests posted, read from its [response]:
-  /// [Ran] with the id the service gave the message; [NothingRan] only when
-  /// the response itself says nothing posted, such as Slack's
-  /// `"ok": false` or a 4xx, with its error as `why`; [StoppedPartway] with
-  /// `done` null when it can't be told, such as a 5xx or a body that won't
-  /// parse, since the message may have posted.
-  Outcome<ServerAssignedMessageId> posted(WebResponse response);
+  /// How the responses to the airlock's requests are read: which answers
+  /// mean the service refused and posted nothing, such as Slack's
+  /// `"ok": false` with an error it lists as a refusal, and where a
+  /// response names the message it posted. The grant records it.
+  CreationReadingRule get readingRule;
 }
 
 /// What an allowed reply sends, to [to] as [asSignIn]: drawn when it is
@@ -101,23 +98,28 @@ sealed class GrantedReply {
 
 /// A reply under a web address, such as Teams': the requests its
 /// [WritesReplyRequests] drew, each sent as [asSignIn] and bound to stay
-/// under the endpoint's prefix if it is redirected.
+/// under the endpoint's prefix if it is redirected, and read by
+/// [readingRule].
 final class GrantedReplyUnderWebAddress extends GrantedReply {
   GrantedReplyUnderWebAddress._(
     this.to,
     this.asSignIn,
     this._drawn,
     this.requests,
+    this.readingRule,
   );
 
-  /// [drawn] granted to go to [to] as [asSignIn]; null when there are none,
-  /// or one is a GET or names its own sign-in, or [GrantedRequest.under]
-  /// refuses to bind it to stay under [to]'s prefix, which it does for any
-  /// request that prefix doesn't cover.
+  /// [drawn] granted to go to [to] as [asSignIn] and be read by
+  /// [readingRule], each keeping only the fields the rule reads; null when
+  /// there are none, or one is a GET, names its own sign-in or doesn't keep
+  /// its body as text, or [GrantedRequest.under] refuses to bind it to stay
+  /// under [to]'s prefix, which it does for any request that prefix doesn't
+  /// cover.
   static GrantedReplyUnderWebAddress? of(
     RepliesUnderWebAddress to, {
     required SignIn asSignIn,
     required List<ProposedRequest> drawn,
+    required CreationReadingRule readingRule,
   }) {
     if (drawn.isEmpty) return null;
     final staysUnder = RedirectsStayUnder(to.prefix);
@@ -138,7 +140,7 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
           keep: request.keep,
         ),
         staysUnder,
-        keeps: const KeepsWholeBody(),
+        keeps: readingRule.keeps,
       );
       if (granted == null) return null;
       requests.add(granted);
@@ -148,6 +150,7 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
       asSignIn,
       List.unmodifiable(drawn),
       List.unmodifiable(requests),
+      readingRule,
     );
   }
 
@@ -164,6 +167,22 @@ final class GrantedReplyUnderWebAddress extends GrantedReply {
 
   /// What is sent, in order: the only requests a driver may send.
   final List<GrantedRequest> requests;
+
+  /// How each response is read: the writer's rule, recorded with the grant.
+  final CreationReadingRule readingRule;
+
+  /// What [sent], the outcome of each of [requests] in order, posted:
+  /// [readingRule]'s reading, each id it read a message under [to]. An id
+  /// that isn't a [ServerAssignedMessageId] stops it partway, since that
+  /// message was posted but can't be recorded.
+  Outcome<List<PostedMessage>> outcomeOf(List<Outcome<WebResponse>> sent) =>
+      _postedMessages(
+        readingRule.outcomeOf(sent),
+        (id) => switch (ServerAssignedMessageId.parse(id.value)) {
+          final id? => PostedUnderWebAddress.answering(to, id),
+          null => null,
+        },
+      );
 }
 
 /// The content type of every pinned-body reply, as conversation
@@ -177,21 +196,25 @@ final pinnedReplyContentType = ContentType.parse(
 /// A reply to an endpoint that names its conversation in the body, such as
 /// Slack's: the text of each message its [WritesPinnedBodyReplyRequests]
 /// drew, each sent as one POST whose body is the endpoint's
-/// [PinnedBodyFields.replyBody] of that text, following no redirect.
+/// [PinnedBodyFields.replyBody] of that text, following no redirect, and
+/// read by [readingRule].
 final class GrantedReplyWithPinnedBody extends GrantedReply {
   GrantedReplyWithPinnedBody._(
     this.to,
     this.asSignIn,
     this._pieces,
     this.requests,
+    this.readingRule,
   );
 
-  /// [pieces] granted to go to [to] as [asSignIn]; null when there are
-  /// none.
+  /// [pieces] granted to go to [to] as [asSignIn] and be read by
+  /// [readingRule], each keeping only the fields the rule reads; null when
+  /// there are none.
   static GrantedReplyWithPinnedBody? of(
     RepliesWithPinnedBodyFields to, {
     required SignIn asSignIn,
     required List<ReplyText> pieces,
+    required CreationReadingRule readingRule,
   }) {
     if (pieces.isEmpty) return null;
     final requests = <GrantedRequest>[];
@@ -208,8 +231,9 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
             keep: BodyToKeep.text,
           ),
           const FollowsNoRedirect(),
-          keeps: const KeepsWholeBody(),
-        )!, // FollowsNoRedirect and KeepsWholeBody are granted to any request.
+          keeps: readingRule.keeps,
+        )!, // FollowsNoRedirect is granted to any request, and a rule's
+        // KeepsJsonFields to any that keeps text, as this one does.
       );
     }
     return GrantedReplyWithPinnedBody._(
@@ -217,6 +241,7 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
       asSignIn,
       List.unmodifiable(pieces),
       List.unmodifiable(requests),
+      readingRule,
     );
   }
 
@@ -232,7 +257,79 @@ final class GrantedReplyWithPinnedBody extends GrantedReply {
 
   /// What is sent, in order: the only requests a driver may send.
   final List<GrantedRequest> requests;
+
+  /// How each response is read: the writer's rule, recorded with the grant.
+  final CreationReadingRule readingRule;
+
+  /// What [sent], the outcome of each of [requests] in order, posted:
+  /// [readingRule]'s reading, each id it read a message posted to [to].
+  /// An id is taken only when it is all `A`-`Z`, `a`-`z`, `0`-`9`, `.`,
+  /// `_` or `-`; any other stops it partway naming the id, since that
+  /// message was posted but its id can't be trusted to name it.
+  Outcome<List<PostedMessage>> outcomeOf(List<Outcome<WebResponse>> sent) =>
+      _postedMessages(
+        readingRule.outcomeOf(sent),
+        (id) => switch (_pinnedBodyMessageId.hasMatch(id.value)
+            ? ServerAssignedMessageId.parse(id.value)
+            : null) {
+          final id? => PostedWithPinnedBodyFields.answering(to, id),
+          null => null,
+        },
+      );
 }
+
+/// The characters a pinned-body reply's message id may hold: those Slack's
+/// `ts` uses, which a module can put back into an address unescaped.
+final _pinnedBodyMessageId = RegExp(r'^[A-Za-z0-9._-]+$');
+
+/// [created] with each id turned into a message by [posted]. An id [posted]
+/// refuses (null) was still posted, so it turns [Ran] into [StoppedPartway]
+/// and is named in `why`; [NothingRan] passes through.
+Outcome<List<PostedMessage>> _postedMessages(
+  Outcome<List<CreatedId>> created,
+  PostedMessage? Function(CreatedId id) posted,
+) {
+  final List<CreatedId> ids;
+  final String? why;
+  final WhatWouldFixIt? whatWouldFixIt;
+  switch (created) {
+    case NothingRan():
+      return created;
+    case Ran(:final output):
+      (ids, why, whatWouldFixIt) = (output, null, null);
+    case StoppedPartway(
+      :final done,
+      why: final stopped,
+      whatWouldFixIt: final fix,
+    ):
+      (ids, why, whatWouldFixIt) = (done ?? const [], stopped, fix);
+  }
+  final messages = <PostedMessage>[];
+  final refused = <String>[];
+  for (final id in ids) {
+    switch (posted(id)) {
+      case final message?:
+        messages.add(message);
+      case null:
+        refused.add(_namedId(id));
+    }
+  }
+  if (why == null && refused.isEmpty) return Ran(List.unmodifiable(messages));
+  return StoppedPartway(
+    why: [?why, for (final id in refused) 'not a message id: $id'].join('; '),
+    done: List.unmodifiable(messages),
+    whatWouldFixIt: whatWouldFixIt,
+  );
+}
+
+/// [id] as a `why` can name it: as written when it is printable ASCII of
+/// at most 256 characters, else only its length, so no control character
+/// or text direction override reaches a log line.
+String _namedId(CreatedId id) => _printableId.hasMatch(id.value)
+    ? '"${id.value}"'
+    : 'one of ${id.value.length} characters, not all printable';
+
+final _printableId = RegExp(r'^[\x21-\x7e]{1,256}$');
 
 /// A reply a driver sends, such as a WhatsApp linked device: the text of
 /// each message its [WritesReplyContentForDriver] drew, to the address the

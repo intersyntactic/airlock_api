@@ -189,7 +189,8 @@ void main() {
           null,
           'read a.dart',
           {...proposal, 'program': 'delete'},
-          {...proposal, 'program': 'start'},
+          {...proposal, 'program': 'run'},
+          {...proposal, 'program': 'start', 'executable': 'dart'},
           {...proposal, 'program': 'read', 'place': 'first'},
           {
             ...proposal,
@@ -202,6 +203,7 @@ void main() {
       [
         'not a proposal',
         'not a proposal',
+        'not a program',
         'not a program',
         'not a program',
         'not a place',
@@ -536,9 +538,9 @@ void main() {
       }, place);
     });
 
-    test('reads `start` by its executable', () {
+    test('reads `run` by its executable', () {
       expect(
-        ProgramWithInput.read('start', {
+        ProgramWithInput.read('run', {
           'args': ['--version'],
         }, executable: 'dart'),
         isA<ProgramWithInput<Object?, Object>>().having(
@@ -548,16 +550,34 @@ void main() {
         ),
       );
       expect(
-        ProgramWithInput.read('start', {
+        ProgramWithInput.read('run', {
           'args': ['--version'],
         }),
         isA<NotAProgramWithInput>(),
-        reason: 'start without an executable',
+        reason: 'run without an executable',
       );
       expect(
-        ProgramWithInput.read('start', ['--version'], executable: 'dart'),
+        ProgramWithInput.read('run', ['--version'], executable: 'dart'),
         isA<NotAProgramWithInput>(),
       );
+      expect(
+        ProgramWithInput.read('start', {
+          'args': ['--version'],
+        }, executable: 'dart'),
+        isA<NotAProgramWithInput>(),
+        reason: '`start` is no longer a program',
+      );
+    });
+
+    test('writes a program it runs under `run`', () {
+      final written = JsonValue.decode(
+        Executable.parse('dart')!.proposal(
+          const Args(['--version']),
+          at: ProposedForAnIntent.at(1, 0, 2),
+        ),
+      ).asObject();
+      expect(written.string('program'), 'run');
+      expect(written.string('executable'), 'dart');
     });
 
     test('says why what it was given is not one, as the airlock would', () {
