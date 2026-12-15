@@ -22,10 +22,7 @@ dependencies:
   is_shapes: ^0.8.0
   is_sign_in_vocabulary: ^0.1.4
   is_web_address_vocabulary: ^0.3.0
-  is_web_request_vocabulary:
-    git:
-      url: https://github.com/intersyntactic/web_request_vocabulary
-      ref: "2121733"
+  is_web_request_vocabulary: ^0.11.0
 
 dev_dependencies:
   analyzer: ^14.7.0
