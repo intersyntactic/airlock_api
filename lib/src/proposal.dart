@@ -375,7 +375,7 @@ final class NotAProgramWithInput implements ReadOfProgramWithInput {
 }
 
 /// The program [name] names, or null when none does, with [executable] the
-/// program's name when it is `start`.
+/// program's name when it is `run`.
 Program<Object?, Object>? _parseProgram(String name, Object? executable) =>
     switch ((name, executable)) {
       ('read', null) => Program.read,
@@ -385,7 +385,7 @@ Program<Object?, Object>? _parseProgram(String name, Object? executable) =>
       ('fetch', null) => Program.fetch,
       ('model', null) => Program.askTheModel,
       ('reply-to-own-conversation', null) => Program.replyToOwnConversation,
-      ('start', final String program) => Executable.parse(program),
+      ('run', final String program) => Executable.parse(program),
       _ => null,
     };
 

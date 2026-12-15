@@ -101,12 +101,12 @@ final class _TeamsWriter
       method: ChangingMethod.post,
       path: conversation,
       body: RequestBody(teamsMessageOf(content.text.value), ContentType.json),
+      keep: BodyToKeep.text,
     ),
   ];
 
   @override
-  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
-      const NothingRan('not posted in a test');
+  CreationReadingRule get readingRule => teamsReadingRule;
 }
 
 /// Draws the reply's text as one Slack message.
@@ -124,8 +124,7 @@ final class _SlackWriter implements WritesPinnedBodyReplyRequests {
   ) => [content.text];
 
   @override
-  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
-      const NothingRan('not posted in a test');
+  CreationReadingRule get readingRule => slackReadingRule;
 }
 
 final toTeams = UnderWebAddressWithWriter(teamsEndpoint, _TeamsWriter());
@@ -1054,6 +1053,212 @@ void main() {
     expect(refusals, everyElement(isNot(contains('SENTINEL'))));
   });
 
+  group("a reply's reading rule", () {
+    GrantedReply grantOf(ReplyEndpointWithWriter to) => switch (decide(
+      proposalOf(Program.replyToOwnConversation, content, reply: to),
+    ).decision) {
+      AllowedReply(:final granted) => granted,
+      final other => fail('not a reply: $other'),
+    };
+    final slack = grantOf(
+      toSlack,
+    ) as GrantedReplyWithPinnedBody; // cast-ok: a Slack endpoint
+    final teamsGrant = grantOf(
+      toTeams,
+    ) as GrantedReplyUnderWebAddress; // cast-ok: a Teams endpoint
+
+    Outcome<WebResponse> ok(String body) => Ran(
+      SuccessfulResponse(
+        ResponseStatus.parse(200)! as SuccessfulStatus, // cast-ok: 200 is a 2xx
+        body: TextBody(body),
+      ),
+    );
+    Outcome<WebResponse> failed(int code) => Ran(
+      UnsuccessfulResponse(
+        ResponseStatus.parse(code)!
+            as UnsuccessfulStatus, // cast-ok: the tests pass a 4xx or 5xx
+      ),
+    );
+
+    test('is the writer\'s, recorded with the grant and read back the '
+        'same', () {
+      for (final (to, rule) in [
+        (toTeams, teamsReadingRule),
+        (toSlack, slackReadingRule),
+      ]) {
+        final d = decide(
+          proposalOf(Program.replyToOwnConversation, content, reply: to),
+        );
+        final body = d.toEntryBody();
+        final back = historyOf(body);
+        expect(back.toEntryBody(), body);
+        final granted = switch (back.decision) {
+          AllowedReply(:final granted) => granted,
+          _ => fail('not a reply'),
+        };
+        final (readingRule, requests) = switch (granted) {
+          GrantedReplyUnderWebAddress(:final readingRule, :final requests) ||
+          GrantedReplyWithPinnedBody(
+            :final readingRule,
+            :final requests,
+          ) => (readingRule, requests),
+          GrantedReplyThroughDriver() => fail('not sent as web requests'),
+        };
+        expect(readingRule, rule);
+        expect(
+          requests.map((r) => r.keeps),
+          everyElement(rule.keeps),
+          reason: 'each request keeps only what the rule reads',
+        );
+      }
+    });
+
+    test('a recorded reply with no reading rule, or one that does not '
+        'read, is refused', () {
+      final d = decide(
+        proposalOf(Program.replyToOwnConversation, content, reply: toSlack),
+      );
+      final replyCase =
+          decisionJson(d)['reply']!
+              as Map<String, Object?>; // cast-ok: as written
+      final granted =
+          replyCase['granted']! as Map<String, Object?>; // cast-ok: as written
+      String? grantedAs(Map<String, Object?> newGranted) => whyNot(
+        rewritten(d, {
+          'reply': {...replyCase, 'granted': newGranted},
+        }),
+      );
+      expect(grantedAs({...granted}..remove('readingRule')), isNotNull);
+      expect(
+        grantedAs({
+          ...granted,
+          'readingRule': {
+            ...slackReadingRule.toJson(),
+            'refusingStatuses': [500],
+          },
+        }),
+        isNotNull,
+      );
+    });
+
+    test('a Teams writer whose requests keep no text still has them '
+        'keep text, so the rule can read the id', () {
+      final granted = GrantedReplyUnderWebAddress.of(
+        teamsEndpoint,
+        asSignIn: hart,
+        drawn: [
+          ProposedRequest.change(
+            teams,
+            method: ChangingMethod.post,
+            path: conversation,
+            body: RequestBody(teamsMessageOf('a'), ContentType.json),
+          ),
+        ],
+        readingRule: teamsReadingRule,
+      )!;
+      expect(
+        [for (final r in granted.requests) r.proposed.keep],
+        [BodyToKeep.text],
+      );
+      expect(granted.requests.single.keeps, teamsReadingRule.keeps);
+    });
+
+    test('a refusal the rule lists posted nothing', () {
+      expect(
+        slack.outcomeOf([ok('{"ok":false,"error":"channel_not_found"}')]),
+        isA<NothingRan>(),
+      );
+      expect(teamsGrant.outcomeOf([failed(403)]), isA<NothingRan>());
+    });
+
+    test('a false with a reason the rule does not list, or none, may have '
+        'posted, so it stops partway', () {
+      for (final body in [
+        '{"ok":false,"error":"internal_error"}',
+        '{"ok":false}',
+      ]) {
+        expect(
+          slack.outcomeOf([ok(body)]),
+          isA<StoppedPartway<List<PostedMessage>>>(),
+          reason: body,
+        );
+      }
+      expect(
+        teamsGrant.outcomeOf([failed(503)]),
+        isA<StoppedPartway<List<PostedMessage>>>(),
+      );
+    });
+
+    test('a posted message is answered at the granted endpoint', () {
+      expect(
+        slack.outcomeOf([ok('{"ok":true,"ts":"1712345678.000100"}')]),
+        isA<Ran<List<PostedMessage>>>().having((r) => r.output, 'output', [
+          PostedWithPinnedBodyFields.answering(
+            slackEndpoint,
+            ServerAssignedMessageId.parse('1712345678.000100')!,
+          ),
+        ]),
+      );
+      expect(
+        teamsGrant.outcomeOf([ok('{"id":"1:abc"}')]),
+        isA<Ran<List<PostedMessage>>>().having((r) => r.output, 'output', [
+          PostedUnderWebAddress.answering(
+            teamsEndpoint,
+            ServerAssignedMessageId.parse('1:abc')!,
+          ),
+        ]),
+        reason: "a Teams id may hold ':'",
+      );
+    });
+
+    test('a pinned-body id outside letters, digits, `.`, `_` and `-` '
+        'stops partway naming it, keeping every other message read', () {
+      final outcome = slack.outcomeOf([
+        ok('{"ok":true,"ts":"1.1"}'),
+        ok('{"ok":true,"ts":"1:2"}'),
+        ok('{"ok":true,"ts":"1.3"}'),
+      ]);
+      expect(
+        outcome,
+        isA<StoppedPartway<List<PostedMessage>>>()
+            .having((s) => s.done, 'done', [
+              for (final ts in ['1.1', '1.3'])
+                PostedWithPinnedBodyFields.answering(
+                  slackEndpoint,
+                  ServerAssignedMessageId.parse(ts)!,
+                ),
+            ])
+            .having((s) => s.why, 'why', contains('"1:2"')),
+      );
+      for (final directory in ['.', '..']) {
+        expect(
+          slack.outcomeOf([ok('{"ok":true,"ts":"$directory"}')]),
+          isA<StoppedPartway<List<PostedMessage>>>()
+              .having((s) => s.done, 'done', isEmpty)
+              .having((s) => s.why, 'why', contains('"$directory"')),
+          reason: '$directory names a directory in an address',
+        );
+      }
+      final unprintable = slack.outcomeOf([ok('{"ok":true,"ts":"a\\u202eb"}')]);
+      expect(
+        unprintable,
+        isA<StoppedPartway<List<PostedMessage>>>().having(
+          (s) => s.why,
+          'why',
+          allOf(contains('3 characters'), isNot(contains('\u202e'))),
+        ),
+      );
+    });
+  });
+
+  test('a run is recorded under `run`', () {
+    final d = decide(
+      proposalOf(Executable.parse('git')!, const Args(['status'])),
+    );
+    expect(decisionJson(d).keys, ['run']);
+    expect(historyOf(d.toEntryBody()).decision, isA<AllowedStart>());
+  });
+
   test('a keep rule is recorded with its allow and reads back as granted', () {
     final fetch = decide(
       proposalOf(Program.fetch, WebFetch(downloads, keep: BodyToKeep.text)),
@@ -1813,8 +2018,7 @@ final class _DrawsTeamsRequests
   ) => draws();
 
   @override
-  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
-      const NothingRan('not posted in a test');
+  CreationReadingRule get readingRule => teamsReadingRule;
 }
 
 /// A Slack writer with a bug: cutting the text throws.
@@ -1832,8 +2036,7 @@ final class _ThrowsPinnedPieces implements WritesPinnedBodyReplyRequests {
   ) => throw RangeError.range(9, 0, 4);
 
   @override
-  Outcome<ServerAssignedMessageId> posted(WebResponse response) =>
-      const NothingRan('not posted in a test');
+  CreationReadingRule get readingRule => slackReadingRule;
 }
 
 /// Keeps what each method is handed.

@@ -122,7 +122,7 @@ Allow<Object> _allowFromJson(Object? raw, AllowHead head, String field) {
           validUntil: validUntil,
           reliedOn: reliedOn,
         );
-      case _AllowCase.start:
+      case _AllowCase.run:
         exactly(const {'program', 'args', 'by', 'reliedOn'});
         return AllowedStart._(
           ProgramName.parse(json.string('program')) ??
@@ -243,7 +243,7 @@ enum _AllowCase implements _WireCase {
   read,
   readBytes,
   write,
-  start,
+  run,
   makeWebRequests,
   fetch,
   model,
@@ -265,7 +265,12 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
   final asSignIn = decodeSignIn(json.raw('asSignIn'), '$field.asSignIn');
   return switch (to) {
         RepliesUnderWebAddress() => () {
-          _exactly(field, json, const {'to', 'asSignIn', 'drawn'});
+          _exactly(field, json, const {
+            'to',
+            'asSignIn',
+            'drawn',
+            'readingRule',
+          });
           return GrantedReplyUnderWebAddress.of(
             to,
             asSignIn: asSignIn,
@@ -273,10 +278,18 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
               for (final request in json.value('drawn').asList())
                 decodeProposedRequest(request),
             ],
+            readingRule: CreationReadingRule.fromJson(
+              json.value('readingRule'),
+            ),
           );
         }(),
         RepliesWithPinnedBodyFields() => () {
-          _exactly(field, json, const {'to', 'asSignIn', 'pieces'});
+          _exactly(field, json, const {
+            'to',
+            'asSignIn',
+            'pieces',
+            'readingRule',
+          });
           return GrantedReplyWithPinnedBody.of(
             to,
             asSignIn: asSignIn,
@@ -287,6 +300,9 @@ GrantedReply _grantedReplyFromJson(JsonObject json, String field) {
                       '$field.pieces[$i]: not reply text',
                     )),
             ],
+            readingRule: CreationReadingRule.fromJson(
+              json.value('readingRule'),
+            ),
           );
         }(),
         RepliesThroughDriverToAddress() => throw FormatException(

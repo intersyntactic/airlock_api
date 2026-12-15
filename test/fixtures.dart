@@ -126,6 +126,42 @@ final replyToWhatsApp = GrantedReplyThroughDriver.of(
 final teams = Origin.parse('https://smba.trafficmanager.net')!;
 final conversation = WebPath.parse('/v3/conversations/c/activities')!;
 
+/// [steps] as a JSON path: a string a key, an int a position.
+JsonPath jsonPathOf(List<Object> steps) => JsonPath([
+  for (final step in steps)
+    switch (step) {
+      final String name => JsonKey(JsonFieldName.parse(name)!),
+      final int index => JsonIndex.of(index)!,
+      _ => throw ArgumentError.value(step, 'step'),
+    },
+]);
+
+/// How Teams' replies are read: every 4xx a refusal, the id at `id`.
+final teamsReadingRule = CreationReadingRule.of(
+  refusingStatuses: [
+    for (var code = 400; code < 500; code++) RefusingStatus.parse(code)!,
+  ],
+  createdAt: jsonPathOf(['id']),
+)!;
+
+/// How Slack's replies are read: only 429 a refusal, a 2xx `"ok": false`
+/// a refusal only for `channel_not_found` or `not_in_channel`, the id at
+/// `ts`.
+final slackReadingRule = CreationReadingRule.of(
+  refusingStatuses: [RefusingStatus.parse(429)!],
+  okField: OkField(
+    jsonPathOf(['ok']),
+    reason: ReasonField(
+      jsonPathOf(['error']),
+      refusedWhen: [
+        SiteReason.parse('channel_not_found')!,
+        SiteReason.parse('not_in_channel')!,
+      ],
+    ),
+  ),
+  createdAt: jsonPathOf(['ts']),
+)!;
+
 TrajectoryId idOf(String startedBy) =>
     TrajectoryId.startedBy(fixtureEntryId(startedBy));
 

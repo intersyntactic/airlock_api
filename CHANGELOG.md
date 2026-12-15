@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.43.0
+
+Breaking: moves to is_web_request_vocabulary ^0.11.0. A reply is read by
+its writer's `CreationReadingRule`, which its grant records, and a program
+is proposed and decided under `run`, no longer `start`. Move to `^0.43.0`
+together with is_web_request_vocabulary.
+
+- `WritesReplyRequests` and `WritesPinnedBodyReplyRequests` give a
+  `readingRule` in place of `posted(WebResponse)`. The rule says which
+  answers are a refusal that posted nothing and where a response names the
+  message; this package names no service's codes.
+- `GrantedReplyUnderWebAddress.of` and `GrantedReplyWithPinnedBody.of` take
+  the rule, record it as `readingRule`, and grant each request
+  `rule.keeps`, only the JSON fields the rule reads, in place of the whole
+  body. The grant keeps each body as text whatever `keep` the writer drew.
+- Each of those grants has `outcomeOf(sent)`: what the requests posted, as
+  the rule reads their outcomes, each id a `PostedMessage` at the granted
+  endpoint. An id that can't be one was still posted, so it stops the
+  outcome partway, named in `why` when printable, and keeps every other
+  message it read, later ones included. A pinned-body reply's id must be all
+  ASCII letters, digits, `.`, `_` or `-`, and not `.` or `..`; a Teams id may
+  hold `:`.
+- The logbook records the rule in a reply's grant as `readingRule`, and a
+  recorded reply without one, or with one that doesn't read, is refused.
+- A program is proposed as `{"program": "run", "executable": …}`, and an
+  allow to run one is recorded under `run`. `start` is no longer read.
+
 ## 0.42.1
 
 Moves to is_logbook_format ^0.9.0. Nothing in this package's API changes:

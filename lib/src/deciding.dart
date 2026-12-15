@@ -314,22 +314,24 @@ GrantedReply? _drawReply(
   SignIn signIn,
 ) => switch (reply) {
   UnderWebAddressWithWriter(:final to, :final writer) => switch (_drawnOrNull(
-    () => writer.draw(to, trajectory, content),
+    () => (writer.draw(to, trajectory, content), writer.readingRule),
   )) {
-    final drawn? => GrantedReplyUnderWebAddress.of(
+    (final drawn, final rule)? => GrantedReplyUnderWebAddress.of(
       to,
       asSignIn: signIn,
       drawn: drawn,
+      readingRule: rule,
     ),
     null => null,
   },
   PinnedBodyWithWriter(:final to, :final writer) => switch (_drawnOrNull(
-    () => writer.draw(to, trajectory, content),
+    () => (writer.draw(to, trajectory, content), writer.readingRule),
   )) {
-    final pieces? => GrantedReplyWithPinnedBody.of(
+    (final pieces, final rule)? => GrantedReplyWithPinnedBody.of(
       to,
       asSignIn: signIn,
       pieces: pieces,
+      readingRule: rule,
     ),
     null => null,
   },
