@@ -1,5 +1,22 @@
 # is_airlock_api
 
+**Retired.** 0.43.0 is the last release, and no r4 build may depend on it.
+Don't move it to new dependency versions; move what uses it to the packages
+its contents went to:
+
+| What | Now in |
+|---|---|
+| Actions (`Action<O>`, `ReadAction`, `RunAction`…, `CarriesOutEachAction`) | `is_action_vocabulary` |
+| The proposal and model-request entries | `is_agent_loop_entries` |
+| A tool's result (`NeedsAction`), `CarriesOutActions` | `is_tool_call_handler` |
+| Rulings and what an action changes (`Reach` is gone) | `is_flight_rules` |
+| The outcome entry and its reader | `is_outcome_vocabulary` |
+| Driver-process bodies (`UnitRun`, `TakeNonce`…) | `is_driver_unit_take_loop` |
+| Post requests, `GrantToPost` | `is_conversation_vocabulary` |
+| The decision and call-settings entries, `readForDriver` | `is_flight_director_entries` |
+
+What follows describes 0.43.0.
+
 The airlock's contract: types and their JSON, nothing that carries an
 action out. Tools describe actions; the agent loop proposes each one
 through the logbook; the airlock (`is_airlock`) decides it, writes its
